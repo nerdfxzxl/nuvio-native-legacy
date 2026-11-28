@@ -24,8 +24,17 @@
 #define PG_ROW_H 36.0f
 
 static float pgEase(float t) {
-  t=anim_clamp(t,0.0f,1.0f);
-  return t*t*(3.0f-2.0f*t);
+  // Compose tween defaults to FastOutSlowInEasing = cubic(.4,0,.2,1).
+  if(t<=0.0f)return 0.0f;
+  if(t>=1.0f)return 1.0f;
+  float lo=0.0f,hi=1.0f;
+  for(int i=0;i<12;i++) {
+    float u=(lo+hi)*.5f,v=1.0f-u;
+    float x=1.2f*v*v*u+.6f*v*u*u+u*u*u;
+    if(x<t)lo=u;else hi=u;
+  }
+  float u=(lo+hi)*.5f;
+  return u*u*(3.0f-2.0f*u);
 }
 
 // Offsets copy the official sequence:

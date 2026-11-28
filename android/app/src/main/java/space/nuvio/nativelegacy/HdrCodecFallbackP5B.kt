@@ -63,14 +63,16 @@ internal object HdrCodecFallbackP5B {
             .setCodecs(codecs).setColorInfo(baseColor).build()
     }
 
-    // Actual parsed base is mandatory at all call sites. A phone can try a
-    // hardware codec with positive functional (MIME/profile) support even
-    // when stock firmware reports that the requested size/rate exceeds caps.
+    // Actual parsed base is mandatory at all call sites. Only a verified
+    // DV alternate can trial functionally supported hardware if firmware
+    // under-reports size/rate; ordinary video retains existing policy.
     private fun canTryBase(info: MediaCodecInfo, base: Format, mobile: Boolean): Boolean =
         info.mimeType == MimeTypes.VIDEO_H265 &&
-            (info.isFormatSupported(base) || HdrPolicyP5.canProbeVerifiedTvBase(
+            (info.isFormatSupported(base) || (if (mobile) HdrPolicyP5.canProbeVerifiedBase(
                 true, info.hardwareAccelerated, info.softwareOnly, info.secure,
-                info.isFormatFunctionallySupported(base)))
+                info.isFormatFunctionallySupported(base)) else HdrPolicyP5.canProbeVerifiedTvBase(
+                true, info.hardwareAccelerated, info.softwareOnly, info.secure,
+                info.isFormatFunctionallySupported(base))))
 
     // Stock Media3 may reuse a codec even when Dolby profile/CSD changes.
     // Require a fresh capability check for changed DV or software-decoded
