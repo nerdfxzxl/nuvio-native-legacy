@@ -17,9 +17,9 @@
 // TV photograph calibration: official overlay uses a more generous
 // visual scale on the owner's TV than our initial 1.6 conversion.
 #define PG_LEFT  64.0f
-#define PG_TOP   32.0f
+#define PG_TOP   48.0f // official 24dp at 2 scene units/dp, viewport-relative
 #define PG_ROW   40.0f
-#define PG_LINE  6.4f
+#define PG_LINE  6.0f
 #define PG_GAP   20.0f
 #define PG_ROW_H 36.0f
 
@@ -50,7 +50,7 @@ void plrguia_pedir(float tg,float osd,const char *classificacao) {
   ESCALA_INI();
   if(line>.001f) {
     float h=lineHeight*line;
-    gfx_cor((GfxRect){PG_LEFT,PG_TOP,PG_LINE,h},fminf(.5f,1.6f/h),
+    gfx_cor((GfxRect){PG_LEFT,PG_TOP,PG_LINE,h},fminf(.5f,2.0f/h),
             1.0f,1.0f,1.0f,alpha);
   }
   for(int i=0;i<n;i++) {
@@ -62,16 +62,16 @@ void plrguia_pedir(float tg,float osd,const char *classificacao) {
     const char *label=parental_rotulo(i),*severity=parental_gravidade(i);
     if(!label||!severity)continue;
     // Larger TV type and matching official category/severity hierarchy.
-    TxtLinha title=txt_linha(TXT_G26B,label,255,255,255,255);
-    TxtLinha dot=txt_linha(TXT_G22M," · ",255,255,255,255);
-    TxtLinha level=txt_linha(TXT_G22M,severity,255,255,255,255);
+    TxtLinha title=txt_linha(TXT_PG_LABEL,label,255,255,255,255);
+    TxtLinha dot=txt_linha(TXT_PG_SEVERITY,"·",255,255,255,255);
+    TxtLinha level=txt_linha(TXT_PG_SEVERITY,severity,255,255,255,255);
     float tx=PG_LEFT+PG_LINE+PG_GAP;
     float textY=yy+(PG_ROW_H-title.h)*.5f;
     txt_desenhar_alpha(title,tx,textY,itemA*.85f);
     // Font renderer can trim spaces; explicitly retain separation at both sides.
-    float dx=tx+title.w+4.0f;
+    float dx=tx+title.w+6.0f;
     txt_desenhar_alpha(dot,dx,yy+(PG_ROW_H-dot.h)*.5f,itemA*.40f);
-    txt_desenhar_alpha(level,dx+dot.w+4.0f,yy+(PG_ROW_H-level.h)*.5f,itemA*.50f);
+    txt_desenhar_alpha(level,dx+dot.w+6.0f,yy+(PG_ROW_H-level.h)*.5f,itemA*.50f);
   }
   ESCALA_FIM();
 }

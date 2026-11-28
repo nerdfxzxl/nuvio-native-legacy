@@ -10,7 +10,7 @@ typedef struct {
   uint64_t used;
 } CardTile;
 static CardTile cardTiles[CARD_TILE_COUNT];
-static uint64_t cardTileUse;
+static uint64_t cardTileUse, cardFrameFirstUse;
 
 void stream_card_gl_clear(void) {
   for (int i = 0; i < CARD_TILE_COUNT; ++i) {
@@ -67,7 +67,7 @@ static int cardMeasure(int index, int width, int sendPayload) {
 }
 
 static GLuint cardTile(int index, int width, int top, int rows, Uint32 *retryAt) {
-  CardTile *slot = cardTiles;
+  CardTile *slot = NULL;
   for (int i = 0; i < CARD_TILE_COUNT; ++i) {
     CardTile *t = &cardTiles[i];
     if (t->texture && t->generation == listaGeracao && t->index == index &&
@@ -75,9 +75,10 @@ static GLuint cardTile(int index, int width, int top, int rows, Uint32 *retryAt)
       t->used = ++cardTileUse;
       return t->texture;
     }
-    if (t->used < slot->used) slot = t;
+    // A collected texture cannot be overwritten before this frame finishes.
+    if ((!t->texture || t->used<cardFrameFirstUse) && (!slot || t->used<slot->used)) slot=t;
   }
-  if (cardUploadsThisFrame >= CARD_UPLOADS_PER_FRAME || cardMissesThisFrame >= 4) return 0;
+  if (!slot || cardUploadsThisFrame >= CARD_UPLOADS_PER_FRAME || cardMissesThisFrame >= 4) return 0;
   cardMissesThisFrame++;
   JNIEnv *env = SDL_AndroidGetJNIEnv();
   if (!env || (*env)->PushLocalFrame(env, 16) < 0) { if (env) cardException(env); return 0; }

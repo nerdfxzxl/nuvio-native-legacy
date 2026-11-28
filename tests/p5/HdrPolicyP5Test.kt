@@ -57,5 +57,10 @@ fun main() {
     check(!p.canProbeVerifiedBase(true, true, true, false, true))
     check(!p.canProbeVerifiedBase(true, true, false, true, true))
     check(!p.canProbeVerifiedBase(true, true, false, false, false))
-    println("P5 Q37/Q39 HDR, video failure and decoder order, mobile fallback: PASS")
+    check(p.canProbeVerifiedTvBase(true,true,false,false,true))
+    check(!p.canProbeVerifiedTvBase(false,true,false,false,true))
+    check(!p.canProbeVerifiedTvBase(true,true,false,true,true))
+    check(!p.canProbeVerifiedTvBase(true,false,true,false,true))
+    check(!p.canProbeVerifiedTvBase(true,true,false,false,false))
+    println("P5 Q37/Q39 HDR, video failure and decoder order, mobile and verified TV fallback: PASS")
 }

@@ -19,7 +19,8 @@ assert 'playerInfoAdicionar(0,"Source metadata"' in detail
 assert "INFO_LABEL (64.0f*INFO_DP)" in ui and "TXT_MONO18" in ui
 assert "gfx_cor(p,INFO_RADIUS/p.h,0,0,0,.60f*a)" in ui
 assert "if(playerInfoFocused) gfx_anel_fora" in ui
-assert "PG_LINE  6.4f" in guide and "1.6f/h" in guide
+assert "PG_LINE  6.0f" in guide and "2.0f/h" in guide
+assert "PG_TOP   48.0f" in guide and "TXT_PG_LABEL" in guide and "TXT_PG_SEVERITY" in guide
 assert "PG_ROW   40.0f" in guide
 print("PASS selector-independent player info, focus, rail and parental geometry contracts")
 code=r'''

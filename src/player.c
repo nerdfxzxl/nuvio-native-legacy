@@ -249,7 +249,7 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 // numero pode fazer sozinho.
 // 12 s -> 6 s (dono, 05/10: metade do tempo em tela; a pilula da hora segura
 // 1600 -> 800 ms em plrilha.c, a animacao em si nao mudou).
-#define PG_SEG_TOTAL      9.5f
+#define PG_SEG_TOTAL      10.0f // five warnings: full official 9.95s sequence
 // Depois disto o aviso nao entra mais: e um aviso do comeco do filme, e a
 // resposta pode chegar tarde. Ver a nota no desenho.
 #define PG_LIMITE_SEG     45.0f

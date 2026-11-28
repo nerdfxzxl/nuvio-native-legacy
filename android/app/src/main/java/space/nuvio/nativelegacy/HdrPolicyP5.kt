@@ -52,6 +52,11 @@ internal object HdrPolicyP5 {
                              secure: Boolean, functional: Boolean): Boolean =
         mobile && hardware && !software && !secure && functional
 
+    // Only the independently proven DV HDR10 alternate, not ordinary TV HEVC.
+    fun canProbeVerifiedTvBase(verified: Boolean, hardware: Boolean, software: Boolean,
+                               secure: Boolean, functional: Boolean): Boolean =
+        verified && hardware && !software && !secure && functional
+
     fun compatibleDolby(displayDv: Boolean, profileSupported: Boolean, sizeSupported: Boolean): Boolean =
         displayDv && profileSupported && sizeSupported
 

@@ -5030,9 +5030,16 @@ static void refinarCartoes(int automatica) {
     // Refine only the viewport and a small overscan. Once a row is measured
     // its real height survives tab/search changes and no JNI call is needed.
     const int width = (int)(FOLHA_W - FOLHA_PAD_E - FOLHA_PAD_D - 2 * FOLHA_TXT);
+    // Keep the visible content anchored as asynchronous measurements arrive.
+    // Changing a preceding estimated height must not move the on-screen row.
+    int anchor=primeiraVisivel(rolagem);
+    if (grupo==1 && foco>=0 && foco<nOrdem &&
+        linhaTopo(foco)+linhaAltura(foco)>rolagem &&
+        linhaTopo(foco)<rolagem+folhaBase-FOLHA_TOPO) anchor=foco;
+    float oldAnchor=anchor<nOrdem?linhaY[anchor]:0.0f;
     float delta = 0;
-    int row = primeiraVisivel(rolagem - 100);
-    for (; row < nOrdem && linhaY[row] + delta < rolagem + fmaxf(0.0f, folhaBase - FOLHA_TOPO) + 100; ++row) {
+    int row = primeiraVisivel(rolagem - 320);
+    for (; row < nOrdem && linhaY[row] + delta < rolagem + fmaxf(0.0f, folhaBase - FOLHA_TOPO) + 420; ++row) {
       linhaY[row] += delta;
       int i = ordem[row];
       if (i < 0 || !lista[i].display.length || width <= 0) continue;
@@ -5061,6 +5068,8 @@ static void refinarCartoes(int automatica) {
       for (; row < nOrdem; ++row) linhaY[row] += delta;
       folhaAlturaBase += delta;
     }
+    if (anchor<nOrdem && focoFixo<0)
+      rolagem=fmaxf(0.0f,rolagem+linhaY[anchor]-oldAnchor);
     alturaTotal = folhaAlturaBase;
   }
 }
@@ -6969,6 +6978,7 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
 #ifdef NV_ANDROID
   // Budget uploads across the whole selector frame, including the island.
   cardUploadsThisFrame = cardMissesThisFrame = 0;
+  cardFrameFirstUse=cardTileUse+1;
 #endif
   if(anim<.005f) return;
   folhaGeometria();
@@ -7301,7 +7311,9 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
                                      tx,ty,100000.0f,FOLHA_SELO_NUVIO_H,1.0f,tone,0,1):0.0f;
         if(sel&&total>avail) {
           float shift=selosDeslocamento(i,total,avail,agora);
-          gfx_recorte(tx,ty-2.0f,avail,FOLHA_SELO_NUVIO_H+4.0f);
+          float clipTop=fmaxf(FOLHA_TOPO-(rolagem>1.0f?0.0f:8.0f),ty-2.0f);
+          float clipBottom=fminf(folhaBase,ty+FOLHA_SELO_NUVIO_H+2.0f);
+          gfx_recorte(tx,clipTop,avail,fmaxf(0,clipBottom-clipTop));
           selosDesenhar(s->selosPacote,(int)s->nSelosPacote,tx-shift,ty,
                         100000.0f,FOLHA_SELO_NUVIO_H,anim,tone,0,0);
           float clipY=FOLHA_TOPO-(rolagem>1.0f?0.0f:8.0f);
@@ -7317,10 +7329,15 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         }
       }
       ty+=FOLHA_SELO_NUVIO_H+8.0f;
+      // Content must never escape an estimated card or the list viewport.
+      float textClipY=FOLHA_TOPO-(rolagem>1.0f?0.0f:8.0f);
+      float textTop=fmaxf(textClipY,ty), textEnd=fminf(folhaBase,cardY+r.h-FOLHA_TXT*.5f);
+      gfx_recorte(tx,textTop,avail,fmaxf(0,textEnd-textTop));
 #ifdef NV_ANDROID
       if (s->display.length) {
         if (nativeText && drawCardText(i,t->cardWidth,t->cardHeight,&t->cardRetryAt,tx,ty,anim)) {
           t->cardWaitSince=0;
+          gfx_recorte(x,textClipY,w,folhaBase-textClipY);
           continue;
         }
         // A new paragraph/tile is not a license to synchronously wrap and
@@ -7332,6 +7349,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
           gfx_cor((GfxRect){tx,ty+3,avail*.64f,16},.35f,1,1,1,shade);
           gfx_cor((GfxRect){tx,ty+32,avail*.88f,12},.35f,1,1,1,shade*.7f);
           gfx_cor((GfxRect){tx,ty+57,avail*.58f,12},.35f,1,1,1,shade*.7f);
+          gfx_recorte(x,textClipY,w,folhaBase-textClipY);
           continue;
         }
         // Preserve complete textual fallback on worker failure, when idle.
@@ -7350,6 +7368,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       }
       // No synthetic filename field: preserve the exact line structure
       // the stream addon supplied to name/description, like NuvioTV.
+      gfx_recorte(x,textClipY,w,folhaBase-textClipY);
       continue;
     }
     // Official cards keep the add-on identity in the right column. File size
@@ -7542,7 +7561,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
           if (badgeTotal > badgeMax) {
             float desloc = selosDeslocamento(i, badgeTotal, badgeMax, agora);
             float clipY = FOLHA_TOPO - (rolagem > 1.0f ? 0.0f : 8.0f);
-            gfx_recorte(tx0, cy - 3.0f, badgeMax, FOLHA_SELO_H + 6.0f);
+            float clipTop=fmaxf(clipY,cy-3.0f), clipBottom=fminf(folhaBase,cy+FOLHA_SELO_H+3.0f);
+            gfx_recorte(tx0,clipTop,badgeMax,fmaxf(0,clipBottom-clipTop));
             selosDesenhar(s->selosPacote, (int)s->nSelosPacote,
                            tx0 - desloc, cy, 1000000.0f, FOLHA_SELO_H,
                            ajustes_selos_coloridos()?anim:anim, t, 1, 0);
@@ -7610,6 +7630,18 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
                                     : txt_linha_corta(TXT_PG_FIM,f2,c,c,c-2,255,tr-tx);
           txt_desenhar_alpha(l2,tx,fy+FOLHA_FIT_H,anim*a); } } } }
   }
+  #ifdef NV_ANDROID
+  // Prewarm one approaching card's first tile, only after visible cards have
+  // consumed their shared upload/miss budget. No full-list rasterization.
+  if ((folhaRelogio || folhaIlha()) && !canalFolha && filtro>=0) {
+    int row=velRol<0 ? primeiraVisivel(rolagem)-1 : primeiraVisivel(rolagem+folhaBase-FOLHA_TOPO);
+    if(row>=0 && row<nOrdem && ordem[row]>=0) {
+      int i=ordem[row]; TextoAddon *t=textoAddonDa(i);
+      if(t->cardHeight>0 && t->cardWidth>0 && lista[i].display.length)
+        (void)cardTile(i,t->cardWidth,0,t->cardHeight<CARD_TILE_H?t->cardHeight:CARD_TILE_H,&t->cardRetryAt);
+    }
+  }
+  #endif
   // Top of the list: hard clip at the list top (gfx_recorte above). No dark
   // fade band under the tabs (owner: header shadow).
   // A FONTE DOS DADOS, como rodape da lista (era uma linha solta entre o

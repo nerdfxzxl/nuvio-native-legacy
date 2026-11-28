@@ -68,9 +68,9 @@ internal object HdrCodecFallbackP5B {
     // when stock firmware reports that the requested size/rate exceeds caps.
     private fun canTryBase(info: MediaCodecInfo, base: Format, mobile: Boolean): Boolean =
         info.mimeType == MimeTypes.VIDEO_H265 &&
-            (info.isFormatSupported(base) || (mobile && HdrPolicyP5.canProbeVerifiedBase(
+            (info.isFormatSupported(base) || HdrPolicyP5.canProbeVerifiedTvBase(
                 true, info.hardwareAccelerated, info.softwareOnly, info.secure,
-                info.isFormatFunctionallySupported(base))))
+                info.isFormatFunctionallySupported(base)))
 
     // Stock Media3 may reuse a codec even when Dolby profile/CSD changes.
     // Require a fresh capability check for changed DV or software-decoded
@@ -99,14 +99,43 @@ internal object HdrCodecFallbackP5B {
             if(size>0) videoSample(buffer.timeUs-getStreamOffsetUs(),size)
             super.onQueueInputBuffer(buffer)
         }
+        // Match official's hidden DV decoder discovery only for a proven clear
+        // P7 source on a DV display, when the standard list is empty.
+        // Use real capabilities; never manufacture profile levels.
+        private val hiddenDv by lazy {
+            runCatching {
+                android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos
+                    .filter { !it.isEncoder && it.supportedTypes.any { t -> t.equals(MimeTypes.VIDEO_DOLBY_VISION, true) } }
+                    .mapNotNull { c ->
+                        runCatching {
+                            val caps=c.getCapabilitiesForType(MimeTypes.VIDEO_DOLBY_VISION)
+                            val hw=if(android.os.Build.VERSION.SDK_INT>=29) c.isHardwareAccelerated else !c.name.startsWith("OMX.google.",true)
+                            val sw=if(android.os.Build.VERSION.SDK_INT>=29) c.isSoftwareOnly else c.name.startsWith("OMX.google.",true)
+                            val vendor=if(android.os.Build.VERSION.SDK_INT>=29) c.isVendor else hw
+                            if(!hw || sw) null else MediaCodecInfo.newInstance(c.name,MimeTypes.VIDEO_DOLBY_VISION,
+                                MimeTypes.VIDEO_DOLBY_VISION,caps,hw,sw,vendor,false,false)
+                        }.getOrNull()
+                    }
+            }.getOrDefault(emptyList())
+        }
+        private fun dvSelector(selector: MediaCodecSelector, f: Format): MediaCodecSelector {
+            if (!displayDv() || f.codecs?.split('.')?.getOrNull(1)?.toIntOrNull()!=7 ||
+                f.drmInitData!=null || baseFormat(f)==null || !DvPacket.available) return selector
+            return MediaCodecSelector { mime, secure, tunnel ->
+                val normal=selector.getDecoderInfos(mime,secure,tunnel)
+                if(normal.isNotEmpty() || mime!=MimeTypes.VIDEO_DOLBY_VISION || secure || tunnel) normal
+                else hiddenDv.filter { recovery()?.permits(it.name,f)!=false }
+            }
+        }
         // Media3 1.8 deliberately omits a generic HEVC alternate for profile 7.
         // Expose only the independently parsed clear base to its normal HEVC
         // capability query; keep native DV first on a capable display.
         override fun supportsFormat(selector: MediaCodecSelector, format: Format): Int {
             if (format.sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION)
                 return super.supportsFormat(selector, format)
+            val effective=dvSelector(selector,format)
             val nativeOnly = MediaCodecSelector { mime, secure, tunnel ->
-                if (mime == MimeTypes.VIDEO_DOLBY_VISION) selector.getDecoderInfos(mime, secure, tunnel)
+                if (mime == MimeTypes.VIDEO_DOLBY_VISION) effective.getDecoderInfos(mime, secure, tunnel)
                 else emptyList()
             }
             val native = if (displayDv()) super.supportsFormat(nativeOnly, format)
@@ -120,15 +149,16 @@ internal object HdrCodecFallbackP5B {
                 return RendererCapabilities.create(C.FORMAT_HANDLED)
             // Media3's normal EXCEEDS_CAPABILITIES outcome is selectable when
             // enabled by the track selector; keep it distinct from HANDLED.
-            if (mobile && baseSupport == C.FORMAT_EXCEEDS_CAPABILITIES &&
-                super.getDecoderInfos(selector, base, false).any { canTryBase(it, base, true) })
+            if (baseSupport == C.FORMAT_EXCEEDS_CAPABILITIES &&
+                super.getDecoderInfos(selector, base, false).any { canTryBase(it, base, mobile) })
                 return RendererCapabilities.create(C.FORMAT_EXCEEDS_CAPABILITIES)
             return native
         }
 
         override fun getDecoderInfos(selector: MediaCodecSelector, format: Format,
                                      requiresSecureDecoder: Boolean): List<MediaCodecInfo> {
-            val stock = super.getDecoderInfos(selector, format, requiresSecureDecoder)
+            val effective=if(format.sampleMimeType==MimeTypes.VIDEO_DOLBY_VISION) dvSelector(selector,format) else selector
+            val stock = super.getDecoderInfos(effective, format, requiresSecureDecoder)
             if (format.sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION) {
                 // Apply hardware preference after Media3 evaluated this representation.
                 return HdrPolicyP5.ordinaryDecoders(stock, mobile,
@@ -326,7 +356,7 @@ internal object HdrCodecFallbackP5B {
                 ?: throw Rejection("Unrecognized HEVC profile/level")
             // Media3 accounts for platform alignment and fractional frame rates.
             if (!canTryBase(info, baseFormat, mobile)) throw Rejection("Unsupported HEVC representation")
-            if (mobile && !info.isFormatSupported(baseFormat))
+            if (!info.isFormatSupported(baseFormat))
                 trace("verified clear HEVC base hardware trial; platform size/rate capability exceeded")
             stripEnhancementCsd(c)
             c.mediaFormat.setInteger(MediaFormat.KEY_PROFILE, profile.first)
