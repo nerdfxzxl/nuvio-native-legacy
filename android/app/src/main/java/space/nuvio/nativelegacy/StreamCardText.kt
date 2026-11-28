@@ -36,7 +36,8 @@ private object StreamCardRenderWorker {
     val executor = ThreadPoolExecutor(
         1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue<Runnable>(24),
         ThreadFactory { task -> Thread({
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            // Some test/runtime environments do not permit changing OS priority.
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
             task.run()
         }, "nuvio-card-paint").apply { isDaemon = true } },
         ThreadPoolExecutor.AbortPolicy()
