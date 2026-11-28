@@ -1,0 +1,10 @@
+# APK 143 physical-TV regression follow-up
+Baseline 68a4c8a094466d330649e2d0c260ba1f0203bc5d, successful integrated APK 143. Owner reports persistent severe slow-motion on detail and stream selector after streams load, but normal home behavior. Official TV photo suggests guide needs greater text size, row spacing, accent thickness and padding; official LoadingOverlay centers the logo independently of the status column. No playback decoder/audio/selection changes.
+## Source changes
+- Cache movie availability count by stream list generation/revision and availability settings; previously repeated detail action layout calls scanned every loaded stream.
+- Stop eager all-list badge regex workers on Android; match visible cards lazily with one in-flight worker, bounded single source, while preserving selected pack and original formatting.
+- Bound native card tile misses; poll pending layout at 50ms intervals, show temporary stable placeholders instead of synchronously shaping long descriptions during scrolling, full fallback at idle after timeout. Background priority for card paint worker.
+- Cache focused source fingerprint during scroll; throttle optional preparation candidate scan, preserving decision validation.
+- TV guide geometry calibrated to photo: larger type, row pitch, line and padding. Center loading logo/title independently of spinner; official 320x180 dp fit-box equivalent; static logo.
+## Acceptance
+Full build gates enabled. Source-level regression contracts included; actual frame rate cannot be established without the owner's TV and perf logs. Test detail before/after loaded results (selector closed), open and hold down/up with large lists, repeat, provider changes and back to home; inspect actual perf-TV frame times and ensure no sustained placeholders or missing badges. Physical target 60fps on same TV; no claim of measured parity. The screenshot suggests vertical logo placement, so centered fit box fixes that; transparent padding within artwork may still affect optical alignment.

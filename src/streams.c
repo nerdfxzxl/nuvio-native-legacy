@@ -767,7 +767,9 @@ void stream_definir_lista_idade(const Stream *l, int qtd, Uint32 idade) {
   atomic_fetch_add(&folhaRevisao, 1);
   cancelarConferenciasSemTrava();
   pthread_mutex_unlock(&verTrava);
+#ifndef NV_ANDROID
   selosAgendar(0, n);
+#endif
   pthread_mutex_lock(&autoExclTrava);
   nAutomaticasExcluidas = 0;
   memset(decoderFalhaAltura, 0, sizeof decoderFalhaAltura);
@@ -927,7 +929,9 @@ void stream_lista_acrescentar(const Stream *l, int qtd, int ordemAddon) {
   atomic_fetch_add(&folhaRevisao, 1);
   if (!temRecebidaEm) { recebidaEm = SDL_GetTicks(); temRecebidaEm = 1; }
   pthread_mutex_unlock(&verTrava);
+#ifndef NV_ANDROID
   selosAgendar(total - k, k);
+#endif
   free(nova);
   printf("[fonte] +%d de %s (lista com %d)\n", k, l[0].provedor, n);
   fflush(stdout);
@@ -1836,9 +1840,21 @@ int stream_filme_consultar(const AddonsConsulta *consulta, const char *id,
 }
 int stream_filme_fontes(const char *id) {
   if (!id || !*id || strcmp(id, alvoLista) || addons_ocupado()) return -1;
+  // The detail action layout asks this repeatedly on every update/draw.
+  // Never walk the entire stream list or run informational-name checks again
+  // until a source or availability setting changes.
+  static unsigned lastGen, lastRev;
+  static int lastN=-1, lastDebrid=-1, lastP2p=-1, count;
+  unsigned rev=atomic_load(&folhaRevisao);
+  int debrid=debrid_ativo(), p2p=p2p_ativo();
+  if (lastGen==listaGeracao && lastRev==rev && lastN==n &&
+      lastDebrid==debrid && lastP2p==p2p) return count;
   int qtd = 0;
   pthread_mutex_lock(&verTrava);
+  rev=atomic_load(&folhaRevisao);
   for (int i = 0; i < n; i++) if (stream_fonte_disponivel(&lista[i])) qtd++;
+  lastGen=listaGeracao; lastRev=rev; lastN=n;
+  lastDebrid=debrid; lastP2p=p2p; count=qtd;
   pthread_mutex_unlock(&verTrava);
   return qtd;
 }
@@ -4128,6 +4144,7 @@ typedef struct {
 #ifdef NV_ANDROID
   int cardHeight, cardWidth;
   Uint32 cardRetryAt;  // Retry async layout submission if the worker was busy.
+  Uint32 cardPollAt, cardWaitSince;
 #endif
   float tituloH;
   int descLinhas, descMedida;
@@ -4144,7 +4161,7 @@ static void textoAddonPreparar(TextoAddon *t, const Stream *s) {
   // when that particular row receives focus.
 #ifdef NV_ANDROID
   t->cardHeight = t->cardWidth = 0;
-  t->cardRetryAt = 0;
+  t->cardRetryAt = t->cardPollAt = t->cardWaitSince = 0;
 #endif
   t->descHFechada = FOLHA_ADDON_FECHADA * FOLHA_ADDON_LD;
   t->descHCompleta = t->descHFechada;
@@ -4538,6 +4555,11 @@ static void selosCalcular(Stream *s) {
 // chegar, selosPacoteDa devolve 0 e a fileira usa a deteccao embutida.
 typedef struct { unsigned ger; int ini, k; Stream v[]; } SelosLote;
 static unsigned selosPedVer, selosPedGer;
+#ifdef NV_ANDROID
+// One small visible-card job at a time. Never spawn an entire addon batch
+// just because the detail page has received streams.
+static _Atomic int selosWorkerBusy;
+#endif
 static void *selosFio(void *u) {
   SelosLote *L = u;
   int i;
@@ -4552,6 +4574,9 @@ static void *selosFio(void *u) {
     }
   pthread_mutex_unlock(&verTrava);
   free(L);
+#ifdef NV_ANDROID
+  atomic_store(&selosWorkerBusy,0);
+#endif
   return NULL;
 }
 static void selosAgendar(int ini, int qtd) {
@@ -4563,13 +4588,26 @@ static void selosAgendar(int ini, int qtd) {
   selospacote_colorido(ajustes_selos_coloridos());
   if (selospacote_ativo() == SELOS_LEGACY || (selospacote_ativo() < 0 && !selospacote_embutidos_ok())) return;
   selosPedVer = selospacote_versao();
+  #ifdef NV_ANDROID
+  if (atomic_exchange(&selosWorkerBusy,1)) return;
+  #endif
   L = malloc(sizeof *L + sizeof(Stream) * (size_t)qtd);
-  if (!L) return;
+  if (!L) {
+#ifdef NV_ANDROID
+    atomic_store(&selosWorkerBusy,0);
+#endif
+    return;
+  }
   L->ger = listaGeracao; L->ini = ini; L->k = qtd;
   memcpy(L->v, lista + ini, sizeof(Stream) * (size_t)qtd);
   pthread_attr_init(&at);
   pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-  if (pthread_create(&fio, &at, selosFio, L)) free(L);
+  if (pthread_create(&fio, &at, selosFio, L)) {
+    free(L);
+#ifdef NV_ANDROID
+    atomic_store(&selosWorkerBusy,0);
+#endif
+  }
   pthread_attr_destroy(&at);
 }
 static int selosPacoteDa(Stream *s) {
@@ -4585,10 +4623,21 @@ static int selosPacoteDa(Stream *s) {
   pthread_mutex_lock(&verTrava);
   daLista = s >= lista && s < lista + n;
   if (daLista && s->selosPacoteVer == ver) nSelos = s->nSelosPacote;
-  else if (daLista && (selosPedVer != ver || selosPedGer != listaGeracao)) {
+  else if (daLista) {
+#ifdef NV_ANDROID
+    // Lazy and viewport driven: the first unmatched visible source gets a
+    // bounded job. Existing matches remain immediately usable while scrolling.
+    int index=(int)(s-lista);
     pthread_mutex_unlock(&verTrava);
-    selosAgendar(0, n);
+    selosAgendar(index,1);
     return 0;
+#else
+    if (selosPedVer != ver || selosPedGer != listaGeracao) {
+      pthread_mutex_unlock(&verTrava);
+      selosAgendar(0,n);
+      return 0;
+    }
+#endif
   } else if (!daLista) {
     int j;
     for (j = 0; j < n; j++)
@@ -4993,8 +5042,10 @@ static void refinarCartoes(int automatica) {
       if (t->cardWidth != width) {
         t->cardWidth = width;
         t->cardHeight = 0;
-        t->cardRetryAt = 0;
+        t->cardRetryAt = t->cardPollAt = t->cardWaitSince = 0;
       }
+      if (t->cardPollAt && !SDL_TICKS_PASSED(now,t->cardPollAt)) continue;
+      t->cardPollAt=now+50u;
       // Polling a queued layout is cheap: no bitmap, JSON or font shaping.
       // Request a new payload only occasionally (e.g. a queue overflow).
       int retry = !t->cardRetryAt || SDL_TICKS_PASSED(now, t->cardRetryAt);
@@ -5065,10 +5116,18 @@ static void memoriaFolhaGuardar(void) {
   if (!m) return;
   int indice = filtrado(foco);
   if (indice >= 0 && indice < n) {
+    static unsigned lastGen, lastRev;
+    static int lastIndex=-1;
+    static uint64_t lastId;
+    unsigned rev=atomic_load(&folhaRevisao);
+    if (lastIndex!=indice || lastGen!=listaGeracao || lastRev!=rev) {
+      lastId=memoriaFolhaId(&lista[indice]);
+      lastIndex=indice; lastGen=listaGeracao; lastRev=rev;
+    }
     m->valido = 1;
     m->indice = indice;
     m->linha = foco;
-    m->fonteId = memoriaFolhaId(&lista[indice]);
+    m->fonteId = lastId;
   } else m->valido = 0;
   m->offset = rolagem;
 }
@@ -6909,7 +6968,7 @@ static void corpoIlhaFolha(GfxRect c, float a, void *u) {
 static void stream_folha_desenharCorpo_(Uint32 agora) {
 #ifdef NV_ANDROID
   // Budget uploads across the whole selector frame, including the island.
-  cardUploadsThisFrame = 0;
+  cardUploadsThisFrame = cardMissesThisFrame = 0;
 #endif
   if(anim<.005f) return;
   folhaGeometria();
@@ -7232,8 +7291,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       // Render all lines even on unfocused rows; no expanding card animation.
 #ifdef NV_ANDROID
       int nativeText = t->cardHeight > 0 && s->display.length;
-      if (nativeText) ty = cardY + FOLHA_TXT;
-      if (!nativeText)
+      if (s->display.length) ty = cardY + FOLHA_TXT;
+      if (!s->display.length)
 #endif
         textoAddonMedirCompleto(t,s);
       if(selosPacoteVisiveis((Stream *)s)) {
@@ -7259,8 +7318,23 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       }
       ty+=FOLHA_SELO_NUVIO_H+8.0f;
 #ifdef NV_ANDROID
-      if (nativeText) {
-        if (drawCardText(i,t->cardWidth,t->cardHeight,&t->cardRetryAt,tx,ty,anim)) continue;
+      if (s->display.length) {
+        if (nativeText && drawCardText(i,t->cardWidth,t->cardHeight,&t->cardRetryAt,tx,ty,anim)) {
+          t->cardWaitSince=0;
+          continue;
+        }
+        // A new paragraph/tile is not a license to synchronously wrap and
+        // rasterize the whole filename on the TV GL thread. Keep geometry
+        // stable and show a transient placeholder while the worker catches up.
+        if (!t->cardWaitSince) t->cardWaitSince=agora|1u;
+        if ((Sint32)(agora-t->cardWaitSince)<2000 || fabsf(velRol)>20.0f) {
+          float shade=.13f*anim;
+          gfx_cor((GfxRect){tx,ty+3,avail*.64f,16},.35f,1,1,1,shade);
+          gfx_cor((GfxRect){tx,ty+32,avail*.88f,12},.35f,1,1,1,shade*.7f);
+          gfx_cor((GfxRect){tx,ty+57,avail*.58f,12},.35f,1,1,1,shade*.7f);
+          continue;
+        }
+        // Preserve complete textual fallback on worker failure, when idle.
         textoAddonMedirCompleto(t,s);
       }
 #endif

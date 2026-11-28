@@ -2,7 +2,7 @@
 #include <jni.h>
 #include "perftv.h"
 enum { CARD_TILE_H = 256, CARD_TILE_COUNT = 24, CARD_UPLOADS_PER_FRAME = 2 };
-static int cardUploadsThisFrame;
+static int cardUploadsThisFrame, cardMissesThisFrame;
 typedef struct {
   GLuint texture;
   unsigned generation;
@@ -77,7 +77,8 @@ static GLuint cardTile(int index, int width, int top, int rows, Uint32 *retryAt)
     }
     if (t->used < slot->used) slot = t;
   }
-  if (cardUploadsThisFrame >= CARD_UPLOADS_PER_FRAME) return 0;
+  if (cardUploadsThisFrame >= CARD_UPLOADS_PER_FRAME || cardMissesThisFrame >= 4) return 0;
+  cardMissesThisFrame++;
   JNIEnv *env = SDL_AndroidGetJNIEnv();
   if (!env || (*env)->PushLocalFrame(env, 16) < 0) { if (env) cardException(env); return 0; }
   jobject row = cardLayout(env, index, width, 0);

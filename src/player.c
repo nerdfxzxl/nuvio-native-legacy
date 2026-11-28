@@ -6961,7 +6961,8 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   // bottom left (x 96, 0.744 of the A3 size), the 44 px ring under it, lines beside the ring.
   int canto = ajustes_abertura_estilo();
   float sc = canto ? 0.744f : 1.0f, lx = 96.0f, gap = canto ? 40.0f : 64.0f;
-  GfxRect anel = canto ? (GfxRect){ lx, 940.0f, 44.0f, 44.0f } : (GfxRect){ cx - 28.0f, 756.0f, 56.0f, 56.0f }, ra = anel;
+  const float centerY=NV_TELA_H*.5f;
+  GfxRect anel = canto ? (GfxRect){ lx, 940.0f, 44.0f, 44.0f } : (GfxRect){ cx - 28.0f, centerY+168.0f, 56.0f, 56.0f }, ra = anel;
   if (v <= 0.0f) return;
   if (morphDe != cine.desde) {
     morphDe = cine.desde; p0 = morphPlay;
@@ -7004,16 +7005,20 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   // O LOGO: a mesma textura do detalhe, so o quad anda e escala ate o centro.
   lg = marca ? tex_obter_larg_qualquer(marca, 640) : 0;
   if (lg) {
-    float ar = tex_aspecto(marca), lw = 560.0f * sc, lh = ar > 0.0f ? lw / ar : 172.0f * sc;
+    float ar = tex_aspecto(marca), lw = (canto ? 560.0f : 512.0f) * sc;
+    float maxH=canto ? 172.0f*sc : 288.0f;
+    float lh=ar>0.0f ? lw/ar : maxH;
     GfxRect r;
-    if (lh > 172.0f * sc) { lh = 172.0f * sc; lw = lh * ar; }
-    r = (GfxRect){ canto ? lx : cx - lw * 0.5f, anel.y - gap - lh, lw, lh };
+    if (lh>maxH) { lh=maxH; if (ar>0.0f) lw=lh*ar; }
+    // Official centers the logo's own fit box on the display independently
+    // of the status column. Do not anchor the logo to the spinner.
+    r = (GfxRect){ canto ? lx : cx-lw*.5f, canto ? anel.y-gap-lh : centerY-lh*.5f, lw, lh };
     /* Q01: artwork/logo must be static. Only the overlay and loading arc animate. */
     topo = r.y;
     gfx_rect(r, lg, tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0, .96f, .96f, .97f, v);
   } else {
     TxtLinha l = txt_linha_corta(TXT_TITULO2, c ? c->titulo : "", 255, 255, 255, 255, 1400.0f);
-    topo = anel.y - gap - l.h;
+    topo = canto ? anel.y-gap-l.h : centerY-l.h*.5f;
     txt_desenhar_alpha(l, canto ? lx : cx - l.w * 0.5f, topo, v);
   }
   // Dolby Vision slot 1: the mark above the logo (dvtelaui.c); the rest is this same drawing.

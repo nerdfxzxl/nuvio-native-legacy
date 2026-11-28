@@ -14,12 +14,14 @@
 // Official Compose uses 3dp line, 18dp rows, 11sp type and a 10dp
 // inner gap. Native's virtual-to-physical scale is different: these are
 // calibrated TV-layout coordinates, not literal Compose dp values.
-#define PG_LEFT  51.2f // 32dp
-#define PG_TOP   38.4f // 24dp
-#define PG_ROW   32.0f // 18dp row + 2dp gap
-#define PG_LINE  4.8f  // 3dp
-#define PG_GAP   16.0f // 10dp
-#define PG_ROW_H 28.8f
+// TV photograph calibration: official overlay uses a more generous
+// visual scale on the owner's TV than our initial 1.6 conversion.
+#define PG_LEFT  64.0f
+#define PG_TOP   32.0f
+#define PG_ROW   40.0f
+#define PG_LINE  6.4f
+#define PG_GAP   20.0f
+#define PG_ROW_H 36.0f
 
 static float pgEase(float t) {
   t=anim_clamp(t,0.0f,1.0f);
@@ -59,10 +61,10 @@ void plrguia_pedir(float tg,float osd,const char *classificacao) {
     float yy=PG_TOP+i*PG_ROW;
     const char *label=parental_rotulo(i),*severity=parental_gravidade(i);
     if(!label||!severity)continue;
-    // 11sp at 1.6 scene units per dp; identical baseline and official opacities.
-    TxtLinha title=txt_linha(TXT_G20B,label,255,255,255,255);
-    TxtLinha dot=txt_linha(TXT_G18R," · ",255,255,255,255);
-    TxtLinha level=txt_linha(TXT_G18R,severity,255,255,255,255);
+    // Larger TV type and matching official category/severity hierarchy.
+    TxtLinha title=txt_linha(TXT_G26B,label,255,255,255,255);
+    TxtLinha dot=txt_linha(TXT_G22M," · ",255,255,255,255);
+    TxtLinha level=txt_linha(TXT_G22M,severity,255,255,255,255);
     float tx=PG_LEFT+PG_LINE+PG_GAP;
     float textY=yy+(PG_ROW_H-title.h)*.5f;
     txt_desenhar_alpha(title,tx,textY,itemA*.85f);

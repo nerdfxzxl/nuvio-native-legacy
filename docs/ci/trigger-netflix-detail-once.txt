@@ -1,1 +1,1 @@
-APK integration: owner refinements after 142, 2026-11-28; full validation.
+APK integration: detail/selector performance and TV parental guide/loading alignment after 143; full validation.

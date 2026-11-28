@@ -12,6 +12,13 @@ assert "drawCardText(i,t->cardWidth,t->cardHeight,&t->cardRetryAt" in s
 assert "row = cardLayout(env, index, width, 1);" in t
 assert t.index("if (!complete) return 0;") < t.index("gfx_rect((GfxRect){x, y + top")
 assert "queuedLayouts.entries.removeIf { it.value.isDone }" in k
+assert "lastGen==listaGeracao && lastRev==rev && lastN==n" in s
+assert "atomic_exchange(&selosWorkerBusy,1)" in s and "selosAgendar(index,1)" in s
+assert "cardMissesThisFrame >= 4" in t
+assert "fabsf(velRol)>20.0f" in s
+assert "THREAD_PRIORITY_BACKGROUND" in k
+player=(root/"src/player.c").read_text()
+assert "centerY-lh*.5f" in player and "centerY-l.h*.5f" in player
 code = r'''
 #include <assert.h>
 #include <math.h>

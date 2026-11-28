@@ -35,7 +35,10 @@ import kotlin.math.roundToInt
 private object StreamCardRenderWorker {
     val executor = ThreadPoolExecutor(
         1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue<Runnable>(24),
-        ThreadFactory { task -> Thread(task, "nuvio-card-paint").apply { isDaemon = true } },
+        ThreadFactory { task -> Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            task.run()
+        }, "nuvio-card-paint").apply { isDaemon = true } },
         ThreadPoolExecutor.AbortPolicy()
     )
 }

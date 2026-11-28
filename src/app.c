@@ -2419,7 +2419,16 @@ static void prepararAoAbrir(void) {
   int lembrada;
   if (!preparoAtivo() || ajustes_fonte_manual() || player_aberto() || player_mini_ativo() ||
       player_retido() || aguardandoFonte || !detail_aberto() || preparoRodando) return;
-  if (addons_estado() == ADD_BUSCANDO || stream_n() < 1 || stream_n_candidatas() < 1) return;
+  if (addons_estado() == ADD_BUSCANDO || stream_n() < 1) return;
+  // Ranking availability is advisory for optional prewarming, not a render
+  // frame operation. Cache for at most 500 ms and invalidate on list change.
+  { static Uint32 checked; static unsigned generation; static int count=-1, available;
+    Uint32 now=SDL_GetTicks(); unsigned g=stream_lista_geracao(); int n=stream_n();
+    if (generation!=g || count!=n || now-checked>=500u) {
+      available=stream_n_candidatas(); generation=g; count=n; checked=now;
+    }
+    if (!available) return;
+  }
   ci = cat_item(detail_indice());
   if (!ci || !ci->imdb[0] || !nv_tipo_vod(ci->tipo)) return;
   idDoAlvo(ci, alvo, sizeof alvo);
