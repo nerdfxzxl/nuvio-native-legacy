@@ -6130,9 +6130,14 @@ static void desenharLegendaExternaCorpo(void);
 static void desenharLegendaExterna(void) {
   const float osd=gfx_osd_mult,hdr=gfx_hdr_ui;
   gfx_osd_mult=1.0f;
-  // Text only: HDR brightness is independent from general player OSD.
-  if(gfx_hdr_output)gfx_hdr_ui=hdr*
-    (legEstilo.hdrBrightness>0?legEstilo.hdrBrightness/100.0f:1.0f);
+  // Use the same HDR/DV classification as the player UI, independently of
+  // whether global HDR UI dimming is enabled or the graphics output flag is set.
+  // Preserve the baseline at 100%; the slider changes subtitle RGB, not alpha.
+  if (esmaecer_brilho_hdr(video_hdr(), video_tem_dolby_vision()) < 1.0f) {
+    int brightness = legEstilo.hdrBrightness;
+    if (brightness < 25 || brightness > 100) brightness = 100;
+    gfx_hdr_ui = hdr * (brightness / 100.0f);
+  }
   desenharLegendaExternaCorpo();
   gfx_osd_mult=osd;gfx_hdr_ui=hdr;
 }
