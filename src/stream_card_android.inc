@@ -1,7 +1,7 @@
 // SDL render thread only. Tiles bound GPU usage even for very tall filenames.
 #include <jni.h>
 #include "perftv.h"
-enum { CARD_TILE_H = 256, CARD_TILE_COUNT = 24, CARD_UPLOADS_PER_FRAME = 2 };
+enum { CARD_TILE_H = 256, CARD_TILE_COUNT = 36, CARD_UPLOADS_PER_FRAME = 2 };
 static int cardUploadsThisFrame, cardMissesThisFrame;
 typedef struct {
   GLuint texture;
@@ -78,7 +78,7 @@ static GLuint cardTile(int index, int width, int top, int rows, Uint32 *retryAt)
     // A collected texture cannot be overwritten before this frame finishes.
     if ((!t->texture || t->used<cardFrameFirstUse) && (!slot || t->used<slot->used)) slot=t;
   }
-  if (!slot || cardUploadsThisFrame >= CARD_UPLOADS_PER_FRAME || cardMissesThisFrame >= 4) return 0;
+  if (!slot || cardUploadsThisFrame >= CARD_UPLOADS_PER_FRAME || cardMissesThisFrame >= 8) return 0;
   cardMissesThisFrame++;
   JNIEnv *env = SDL_AndroidGetJNIEnv();
   if (!env || (*env)->PushLocalFrame(env, 16) < 0) { if (env) cardException(env); return 0; }
@@ -134,20 +134,21 @@ static int drawCardText(int index, int width, int height, Uint32 *retryAt,
                         float x, float y, float alpha) {
   int first = (int)fmaxf(0, FOLHA_TOPO - 8.0f - y) / CARD_TILE_H * CARD_TILE_H;
   GLuint ready[CARD_TILE_COUNT];
-  int count = 0, complete = 1;
-  // Collect every visible tile before drawing. Never draw half a card and
-  // then redraw the whole card with the fallback (duplicate text/overdraw).
+  int count = 0, any = 0;
+  // Preserve ready text when a newly exposed tile is pending. Never blank an
+  // already visible description just because another tile is still painting.
   for (int top = first; top < height && y + top < folhaBase; top += CARD_TILE_H) {
     if (count == CARD_TILE_COUNT) return 0;
     int rows = height - top < CARD_TILE_H ? height - top : CARD_TILE_H;
     ready[count] = cardTile(index, width, top, rows, retryAt);
-    if (!ready[count]) complete = 0;
+    if (ready[count]) any = 1;
     count++;
   }
-  if (!complete) return 0;
+  if (!any) return 0;
   for (int i = 0; i < count; ++i) {
     int top = first + i * CARD_TILE_H;
     int rows = height - top < CARD_TILE_H ? height - top : CARD_TILE_H;
+    if (!ready[i]) continue;
     gfx_tex_aspect_atual = 0;
     gfx_rect((GfxRect){x, y + top, width, rows}, ready[i], GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, alpha);
   }

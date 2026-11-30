@@ -4629,7 +4629,7 @@ static int selosPacoteDa(Stream *s) {
     // bounded job. Existing matches remain immediately usable while scrolling.
     int index=(int)(s-lista);
     pthread_mutex_unlock(&verTrava);
-    selosAgendar(index,1);
+    if (aberta) selosAgendar(index,1);
     return 0;
 #else
     if (selosPedVer != ver || selosPedGer != listaGeracao) {
@@ -6041,6 +6041,11 @@ void stream_folha_atualizar(float dt, Uint32 agora) {
   // por conta propria; o foco pedido com a folha fechada era sobrescrito ao
   // abrir, entao sai daqui tambem.
   if (!aberta && anim < .005f) { focoFixo = -1; folhaRelogio = 0; return; }
+#ifdef NV_ANDROID
+  // Keep cached layout/position, but stop expensive row preparation as soon
+  // as the user closes the selector rather than waiting for its spring.
+  if (!aberta && (folhaRelogio || folhaIlha()) && !canalFolha) return;
+#endif
   folhaGeometria();
   // #205: a carta em foco que um fio de conferencia acabou de achar fora do
   // cache deixa o grupo por um lugar atras dos cached do seu grupo. Prender o
@@ -7344,7 +7349,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         // rasterize the whole filename on the TV GL thread. Keep geometry
         // stable and show a transient placeholder while the worker catches up.
         if (!t->cardWaitSince) t->cardWaitSince=agora|1u;
-        if ((Sint32)(agora-t->cardWaitSince)<2000 || fabsf(velRol)>20.0f) {
+        if ((Sint32)(agora-t->cardWaitSince)<4000 || fabsf(velRol)>20.0f || !aberta) {
           float shade=.13f*anim;
           gfx_cor((GfxRect){tx,ty+3,avail*.64f,16},.35f,1,1,1,shade);
           gfx_cor((GfxRect){tx,ty+32,avail*.88f,12},.35f,1,1,1,shade*.7f);
@@ -7631,14 +7636,20 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
           txt_desenhar_alpha(l2,tx,fy+FOLHA_FIT_H,anim*a); } } } }
   }
   #ifdef NV_ANDROID
-  // Prewarm one approaching card's first tile, only after visible cards have
-  // consumed their shared upload/miss budget. No full-list rasterization.
-  if ((folhaRelogio || folhaIlha()) && !canalFolha && filtro>=0) {
-    int row=velRol<0 ? primeiraVisivel(rolagem)-1 : primeiraVisivel(rolagem+folhaBase-FOLHA_TOPO);
-    if(row>=0 && row<nOrdem && ordem[row]>=0) {
+  // Warm complete nearby descriptions after visible draws, with the same
+  // texture upload budget. Never run an eager full-list rasterization.
+  if (aberta && (folhaRelogio || folhaIlha()) && !canalFolha && filtro>=0) {
+    int step=velRol<0 ? -1 : 1;
+    int first=step<0 ? primeiraVisivel(rolagem)-1 : primeiraVisivel(rolagem+folhaBase-FOLHA_TOPO);
+    for(int k=0;k<3 && cardUploadsThisFrame<CARD_UPLOADS_PER_FRAME && cardMissesThisFrame<8;k++) {
+      int row=first+k*step;
+      if(row<0 || row>=nOrdem || ordem[row]<0) continue;
       int i=ordem[row]; TextoAddon *t=textoAddonDa(i);
-      if(t->cardHeight>0 && t->cardWidth>0 && lista[i].display.length)
-        (void)cardTile(i,t->cardWidth,0,t->cardHeight<CARD_TILE_H?t->cardHeight:CARD_TILE_H,&t->cardRetryAt);
+      if(t->cardHeight<=0 || t->cardWidth<=0 || !lista[i].display.length) continue;
+      for(int top=0;top<t->cardHeight && cardUploadsThisFrame<CARD_UPLOADS_PER_FRAME && cardMissesThisFrame<8;top+=CARD_TILE_H) {
+        int rows=t->cardHeight-top<CARD_TILE_H?t->cardHeight-top:CARD_TILE_H;
+        (void)cardTile(i,t->cardWidth,top,rows,&t->cardRetryAt);
+      }
     }
   }
   #endif

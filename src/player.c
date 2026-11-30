@@ -1723,6 +1723,26 @@ static PlrRect aspectoRect(int modo) {
   PlrRect r;
   if (q <= 0.0f) q = tela;
 
+#ifdef NV_ANDROID
+  // SurfaceView already maps the source to the destination. Don't apply
+  // a second aspect-derived scale on top of the object-fit.
+  switch (modo) {
+    case PLR_ASP_ESTICAR: bw=NV_TELA_W; bh=NV_TELA_H; break;
+    case PLR_ASP_CROP:
+      if(q>tela) { bh=NV_TELA_H; bw=bh*q; }
+      else { bw=NV_TELA_W; bh=bw/q; }
+      break;
+    case PLR_ASP_FIT_ALTURA: bh=NV_TELA_H; bw=bh*q; break;
+    case PLR_ASP_FIT_LARGURA: bw=NV_TELA_W; bh=bw/q; break;
+    default:
+      if(q>tela) { bw=NV_TELA_W; bh=bw/q; }
+      else { bh=NV_TELA_H; bw=bh*q; }
+      if(modo==PLR_ASP_ZOOM_LEVE) sx=sy=PLR_ZOOM_LEVE;
+      else if(modo==PLR_ASP_ZOOM_CINEMA) sx=sy=PLR_ZOOM_CINEMA;
+      else if(modo==PLR_ASP_ZOOM_ULTRA) sx=sy=PLR_ZOOM_ULTRA;
+      break;
+  }
+#else
   // 1) o object-fit do modo. Os tres casos sao os do ASPECT_MODE_DEFINITIONS.
   switch (modo) {
     case PLR_ASP_ESTICAR:                       // fill
@@ -1752,6 +1772,7 @@ static PlrRect aspectoRect(int modo) {
     case PLR_ASP_FIT_LARGURA: if (q < tela) sx = sy = tela / q; break;
     default: break;   // ORIGINAL: contain e nada mais
   }
+#endif
 
   r.w = bw * sx;
   r.h = bh * sy;
@@ -1762,6 +1783,26 @@ static PlrRect aspectoRect(int modo) {
 
 // O retangulo VISIVEL do modo: o retangulo virtual cortado pela tela. E ele que
 // o furo do GL segue e que vira o destino do plano.
+#if defined(NV_ANDROID) && defined(__ANDROID__)
+extern unsigned video_android_true_bars(void);
+static void player_true_black_bars(PlrRect picture) {
+  unsigned bars=video_android_true_bars();
+  if(!bars || picture.w<=0 || picture.h<=0) return;
+  float side=picture.w*(float)(bars&65535u)/1000.0f;
+  float vert=picture.h*(float)(bars>>16)/1000.0f;
+  float l=fmaxf(0.0f,picture.x), r=fminf(NV_TELA_W,picture.x+picture.w);
+  float t=fmaxf(0.0f,picture.y), b=fminf(NV_TELA_H,picture.y+picture.h);
+  if(r<=l || b<=t) return;
+  float il=fminf(r,fmaxf(l,picture.x+side)), ir=fmaxf(l,fminf(r,picture.x+picture.w-side));
+  float it=fminf(b,fmaxf(t,picture.y+vert)), ib=fmaxf(t,fminf(b,picture.y+picture.h-vert));
+  if(ir<=il || ib<=it) return;
+  if(it>t) gfx_cor((GfxRect){l,t,r-l,it-t},0,0,0,0,1);
+  if(b>ib) gfx_cor((GfxRect){l,ib,r-l,b-ib},0,0,0,0,1);
+  if(il>l) gfx_cor((GfxRect){l,it,il-l,ib-it},0,0,0,0,1);
+  if(r>ir) gfx_cor((GfxRect){ir,it,r-ir,ib-it},0,0,0,0,1);
+}
+#endif
+
 static PlrRect aspectoVisivel(int modo) {
   PlrRect r = aspectoRect(modo), d;
   d.x = r.x < 0.0f ? 0.0f : r.x;
@@ -2016,7 +2057,11 @@ void player_aspecto_ciclar(void) {
   // de girar para sempre.
   for (i = 0; i < PLR_ASP_N; i++) {
     m = (m + 1) % PLR_ASP_N;
+#ifdef NV_ANDROID
+    if (modoDisponivel(m)) break;
+#else
     if (m != PLR_ASP_ZOOM_ULTRA && modoDisponivel(m)) break;
+#endif
   }
   player_aspecto_definir(m);
   toastTexto[0] = 0;
@@ -6136,7 +6181,8 @@ static void desenharLegendaExterna(void) {
   if (esmaecer_brilho_hdr(video_hdr(), video_tem_dolby_vision()) < 1.0f) {
     int brightness = legEstilo.hdrBrightness;
     if (brightness < 25 || brightness > 100) brightness = 100;
-    gfx_hdr_ui = hdr * (brightness / 100.0f);
+    const float baseline = ajustes_hdr_ui() ? esmaecer_brilho_hdr(video_hdr(), video_tem_dolby_vision()) : 1.0f;
+    gfx_hdr_ui = baseline * (brightness / 100.0f);
   }
   desenharLegendaExternaCorpo();
   gfx_osd_mult=osd;gfx_hdr_ui=hdr;
@@ -7298,6 +7344,10 @@ void player_desenhar(Uint32 agora) {
       if (furo.w > 0.0f && furo.h > 0.0f) {
         if (recuado) gfx_furo_raio(furo, 22.0f / furo.h);
         else gfx_furo(furo);
+#if defined(NV_ANDROID) && defined(__ANDROID__)
+        if (!recuado && !mini && !janAtiva && !aspPendente && !ehCanal())
+          player_true_black_bars(aspectoRect(aspecto));
+#endif
 #ifdef NV_TPK
         if (!recuado) capaReabertura(furo, c, agora);
 #endif
@@ -8163,7 +8213,13 @@ void player_shot_buscando(int sim) {
 // em HDR/DV. Android e webOS dizem o hdrType real; o .tpk responde "none" e o
 // .wgt "desconhecido", e la fica desligado.
 float player_ui_hdr(void) {
-  return ajustes_hdr_ui() ? esmaecer_brilho_hdr(video_hdr(), video_tem_dolby_vision()) : 1.0f;
+  const float hdr = esmaecer_brilho_hdr(video_hdr(), video_tem_dolby_vision());
+#ifdef NV_ANDROID
+  // HDR UI peak reduction affects overlays, not the hardware video plane.
+  return ajustes_hdr_ui() && hdr < 1.0f ? fminf(hdr, .65f) : 1.0f;
+#else
+  return ajustes_hdr_ui() ? hdr : 1.0f;
+#endif
 }
 float player_osd_brilho(void) {
   Uint32 agora = SDL_GetTicks();

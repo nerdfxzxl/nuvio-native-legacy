@@ -10,11 +10,13 @@ assert s.count("refinarCartoes(automaticaDaFolha());") == 1
 assert "if (y>folhaBase) break;" in s
 assert "drawCardText(i,t->cardWidth,t->cardHeight,&t->cardRetryAt" in s
 assert "row = cardLayout(env, index, width, 1);" in t
-assert t.index("if (!complete) return 0;") < t.index("gfx_rect((GfxRect){x, y + top")
+assert t.index("if (!any) return 0;") < t.index("gfx_rect((GfxRect){x, y + top")
+assert "if (!ready[i]) continue;" in t
+assert "if (!aberta && (folhaRelogio || folhaIlha()) && !canalFolha) return;" in s
 assert "queuedLayouts.entries.removeIf { it.value.isDone }" in k
 assert "lastGen==listaGeracao && lastRev==rev && lastN==n" in s
 assert "atomic_exchange(&selosWorkerBusy,1)" in s and "selosAgendar(index,1)" in s
-assert "cardMissesThisFrame >= 4" in t
+assert "cardMissesThisFrame >= 8" in t
 assert "linhaY[anchor]-oldAnchor" in s
 assert "fminf(folhaBase,ty+FOLHA_SELO_NUVIO_H+2.0f)" in s
 assert "textEnd=fminf(folhaBase,cardY+r.h-FOLHA_TXT*.5f)" in s

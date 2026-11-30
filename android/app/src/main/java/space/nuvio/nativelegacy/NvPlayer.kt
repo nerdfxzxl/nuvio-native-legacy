@@ -212,6 +212,7 @@ object NvPlayer {
     @JvmStatic external fun nativeDecoder4k(hevc: Int, avc: Int, vp9: Int, av1: Int)
     @JvmStatic external fun nativeTela(hdr: Int, dv: Int)
     @JvmStatic external fun nativeHdr(hdr: String, dv: Int, atmos: Int, geracao: Int)
+    @JvmStatic external fun nativeTrueBars(packed: Int, geracao: Int)
     @JvmStatic external fun nativeErroTexto(texto: String)
     @JvmStatic external fun nativeAudioLog(texto: String)
     @JvmStatic external fun nativeRetomada(geracao: Int, aceita: Int)
@@ -2431,6 +2432,78 @@ object NvPlayer {
         Handler(p.applicationLooper).post(corpo)
     }
 
+    // Low-resolution asynchronous read of the hardware plane. No surface
+    // replacement, no screenshot retention, no changes to codec or HDR mode.
+    private val trueBarsTracker = TrueBlackBars.Tracker()
+    private var trueBarsSession = -1
+    private var trueBarsSeek = -1
+    private var trueBarsSurface: SurfaceView? = null
+    private var trueBarsLast = 0L
+    private var trueBarsBusy = false
+    private var trueBarsFailures = 0
+    private var trueBarsPublished = 0
+
+    private fun sampleTrueBars(p: ExoPlayer, minha: Int) {
+        val sv = superficie
+        val seek = buscaSerial
+        if (trueBarsSession != minha || trueBarsSeek != seek || trueBarsSurface !== sv) {
+            trueBarsTracker.reset()
+            trueBarsSession = minha
+            trueBarsSeek = seek
+            trueBarsSurface = sv
+            trueBarsFailures = 0
+            trueBarsPublished = 0
+            nativeTrueBars(0, geracaoNative)
+        }
+        if (android.os.Build.VERSION.SDK_INT < 24 || sv == null || trueBarsBusy ||
+            trueBarsFailures >= 3 || !estavelEmitido || recriando || recriaAgendada ||
+            !routeForeground || !p.isPlaying || p.isCurrentMediaItemLive ||
+            p.videoFormat == null || p.videoFormat?.drmInitData != null ||
+            !sv.holder.surface.isValid) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - trueBarsLast < 750L) return
+        trueBarsLast = now
+        val generation = geracaoNative
+        val bmp = try {
+            Bitmap.createBitmap(TrueBlackBars.WIDTH, TrueBlackBars.HEIGHT, Bitmap.Config.ARGB_8888)
+        } catch (_: Exception) { trueBarsFailures++; return }
+        trueBarsBusy = true
+        try {
+            PixelCopy.request(sv, bmp, { result ->
+                trueBarsBusy = false
+                try {
+                    if (atual(minha) && player === p && superficie === sv &&
+                        seek == buscaSerial && generation == geracaoNative) {
+                        if (result == PixelCopy.SUCCESS) {
+                            trueBarsFailures = 0
+                            val pixels = IntArray(bmp.width * bmp.height)
+                            bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                            val packed = trueBarsTracker.sample(TrueBlackBars.detect(pixels, bmp.width, bmp.height)).packed()
+                            if (packed != trueBarsPublished) {
+                                trueBarsPublished = packed
+                                nativeTrueBars(packed, generation)
+                                Log.i(TAG, "[true-bars] mask=$packed hdr=$ultHdr")
+                            }
+                        } else if (++trueBarsFailures >= 3) {
+                            trueBarsTracker.reset()
+                            trueBarsPublished = 0
+                            nativeTrueBars(0, generation)
+                            Log.i(TAG, "[true-bars] Surface capture unavailable; retaining original picture")
+                        }
+                    }
+                } finally { bmp.recycle() }
+            }, principal)
+        } catch (_: Exception) {
+            trueBarsBusy = false
+            bmp.recycle()
+            if (++trueBarsFailures >= 3) {
+                trueBarsTracker.reset()
+                trueBarsPublished = 0
+                nativeTrueBars(0, generation)
+            }
+        }
+    }
+
     // Tique de 250 ms: a posicao que o C le sem esperar ninguem.
     private fun tique(minha: Int): Runnable = object : Runnable {
         override fun run() {
@@ -2458,6 +2531,7 @@ object NvPlayer {
             try { nativePos(p.currentPosition, end, live,
                 recursosAtuais?.carga?.allocator?.totalBytesAllocated ?: -1, geracaoNative, appliedSeekRevision)
             } catch (e: UnsatisfiedLinkError) { }
+            sampleTrueBars(p, minha)
             if (++statsTiques >= 4) { statsTiques = 0; relatarStats(p) }
             if (cacheMidia != null && cacheEstado == CacheSessao.ATIVO && ++cacheTiques >= CACHE_RELATO_TIQUES) {
                 cacheTiques = 0

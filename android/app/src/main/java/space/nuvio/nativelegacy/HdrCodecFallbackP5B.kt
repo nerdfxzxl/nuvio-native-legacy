@@ -129,6 +129,14 @@ internal object HdrCodecFallbackP5B {
                 else hiddenDv.filter { recovery()?.permits(it.name,f)!=false }
             }
         }
+        private fun convertedProfile8(format: Format): Format? {
+            if (!displayDv() || format.drmInitData != null || !DvPacket.available ||
+                baseFormat(format) == null) return null
+            val parts = format.codecs?.split('.') ?: return null
+            if (parts.size != 3 || parts[1].toIntOrNull() != 7) return null
+            return format.buildUpon().setCodecs("${parts[0]}.08.${parts[2]}").build()
+        }
+
         // Media3 1.8 deliberately omits a generic HEVC alternate for profile 7.
         // Expose only the independently parsed clear base to its normal HEVC
         // capability query; keep native DV first on a capable display.
@@ -143,6 +151,13 @@ internal object HdrCodecFallbackP5B {
             val native = if (displayDv()) super.supportsFormat(nativeOnly, format)
                 else RendererCapabilities.create(C.FORMAT_UNSUPPORTED_SUBTYPE)
             if (RendererCapabilities.getFormatSupport(native) == C.FORMAT_HANDLED) return native
+            // The adapter already configures verified P7->8.1 streams as P8.
+            // Ask Media3 about that target representation too.
+            convertedProfile8(format)?.let { converted ->
+                val convertedSupport = super.supportsFormat(nativeOnly, converted)
+                if (RendererCapabilities.getFormatSupport(convertedSupport) == C.FORMAT_HANDLED)
+                    return RendererCapabilities.create(C.FORMAT_HANDLED)
+            }
             val base = baseFormat(format) ?: return native
             val support = super.supportsFormat(selector, base)
             // This custom base adapter does not negotiate tunneled or seamless adaptive playback.
@@ -166,7 +181,10 @@ internal object HdrCodecFallbackP5B {
                 return HdrPolicyP5.ordinaryDecoders(stock, mobile,
                     { it.hardwareAccelerated }, { it.softwareOnly }, { it.isFormatSupported(format) })
             }
-            val native = stock.filter { it.mimeType == MimeTypes.VIDEO_DOLBY_VISION && displayDv() }
+            val native = (stock + (if (!requiresSecureDecoder)
+                convertedProfile8(format)?.let { super.getDecoderInfos(effective, it, false) }.orEmpty()
+                else emptyList())).filter { it.mimeType == MimeTypes.VIDEO_DOLBY_VISION && displayDv() }
+                .distinctBy { it.name }
             val base = baseFormat(format) ?: return native
             if (requiresSecureDecoder) return native
             return native + super.getDecoderInfos(selector, base, false).filter {

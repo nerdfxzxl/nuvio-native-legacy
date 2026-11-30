@@ -1,1 +1,1 @@
-APK integration after 144: card clipping and anchor, parental fixed viewport parity, verified DV TV compatibility; full validation.
+APK integration after 145: selector text continuity, HDR overlay/subtitle luminance, aspect geometry, conservative encoded-bar masking, and verified DV target profile capability. Full preflight; physical acceptance pending.

@@ -956,6 +956,18 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioLog(JNI
   fflush(stdout);
 }
 
+static _Atomic unsigned trueBarsPacked;
+unsigned video_android_true_bars(void) { return atomic_load(&trueBarsPacked); }
+JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeTrueBars(JNIEnv *env, jclass cls, jint packed, jint geracao) {
+  (void)env; (void)cls;
+  unsigned value=(unsigned)packed;
+  if((value&65535u)>350u || (value>>16)>350u) return;
+  pthread_mutex_lock(&travaEvento);
+  if(geracao>0 && videoerro_p5b_evento_aceito(ativo,(unsigned)geracao,sessao,terminalVideoP5B))
+    atomic_store(&trueBarsPacked,value);
+  pthread_mutex_unlock(&travaEvento);
+}
+
 JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeHdr(JNIEnv *env, jclass cls, jstring hdr, jint dv, jint atmos, jint geracao) {
   char h[24];
   (void)cls;
@@ -1169,6 +1181,7 @@ static int abrirSessao(int inicioMs, int fracao, int mesmaFonte) {
   tocandoDesde = 0; semDecoderAudio = 0; erroTxt[0] = 0; reconErroVideo = 0; terminalVideoP5B = 0;
   pausaPedida = p6SystemPaused; pausaVista = 0;
   hdrAtual = "none"; dvAtual = atmosAtual = 0;
+  atomic_store(&trueBarsPacked,0);
   pthread_mutex_lock(&travaStats); statsValido = 0;
   nv_download_zerar(&medidorDownload);
   redeMbps = -1; redeMinMs = redeMaxMs = redeMaxMb = -1;
@@ -1660,6 +1673,7 @@ int video_pausa_confirmada(void) {
 
 void video_volume(int pct) { kInt(mVolume, pct); }
 void video_buscar(double s) {
+  atomic_store(&trueBarsPacked,0);
   posMs = (int)(s * 1000.0);   // a barra nao pode voltar enquanto o seek corre
   acaoMs = SDL_GetTicks();
   enviarBusca(posMs);

@@ -1,0 +1,6 @@
+# Android physical recovery after APK 145
+Baseline 0cff874. HDR subtitle gate fix 9ec6556. Owner reports the same failing DV/HDR source, isolated description glitches, reduced frame throughput on selector and detail page, DV-only transient brightness differences, ineffective HDR subtitle adjustment, and aspect mode issues. Preserve corrected parental placement.
+
+Source corrections: keep resident text tiles when others are pending, warm nearby whole cards within the upload budget, stop new selector work on closing, correct Android object-fit/scale math and expose Ultra, reduce enabled HDR overlay peak RGB while keeping subtitle brightness independent, conservative automatic symmetric encoded-bar masking using bounded asynchronous SurfaceView sampling, and query verified Dolby P7 conversion using target P8 capability. No forced HDR10, no source changes or audio modifications.
+
+This is NOT physical acceptance. The mask deliberately under-masks one sample, cannot be pixel-perfect or instantaneous on dynamic aspect changes, may fail open on unsupported HDR/DV surfaces and has no manual adjustment yet. Original failing stream requires decoder trace; full container-level DV BlockAdditional/RPU and Level-5 comparison, DV flicker isolation, actual frame timing in both detail and selector, and every aspect/subtitle/mask path remain to be physically verified.
