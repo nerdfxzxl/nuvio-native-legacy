@@ -1984,9 +1984,20 @@ static void aplicarAspecto(void) {
            aspecto, (int)(o.x + 0.5f), (int)(o.y + 0.5f),
            (int)(o.w + 0.5f), (int)(o.h + 0.5f), sx, sy, sw, sh);
     fflush(stdout);
+#if defined(NV_ANDROID) && defined(__ANDROID__)
+    // Map the complete encoded picture directly into its virtual rectangle;
+    // avoid rounding a crop ROI and then reconstructing the same rectangle.
+    extern void video_android_janela_exata(int,int,int,int);
+    float ex=o.w/d.w, ey=o.h/d.h;
+    video_android_janela_exata((int)roundf(o.x+(r.x-d.x)*ex),
+                               (int)roundf(o.y+(r.y-d.y)*ey),
+                               (int)roundf(r.w*ex),(int)roundf(r.h*ey));
+#else
     video_janela_fonte(sx, sy, sw, sh,
                        (int)(o.x + 0.5f), (int)(o.y + 0.5f),
-                       (int)(o.w + 0.5f), (int)(o.h + 0.5f)); }
+                       (int)(o.w + 0.5f), (int)(o.h + 0.5f));
+#endif
+  }
 }
 
 #ifdef NV_TOUCH_UI

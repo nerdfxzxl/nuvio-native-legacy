@@ -353,7 +353,7 @@ void plrui_arco(float cx, float cy, float d, int cinza, int sombra,
   x0 = cx + sinf(theta0) * raio; y0 = cy - cosf(theta0) * raio;
   x1 = cx + sinf(theta1) * raio; y1 = cy - cosf(theta1) * raio;
   float arcAlfa = (cinza ? .70f : 1.0f) * a;
-  if (sombra) gfx_arco(r, esp + 2.0f, arc.inicio, arc.fracao, 0, 0, 0, 0.22f * a);
+  /* Official NuvioTV has only one rounded stroke: no black inner/outer shadow. */
   gfx_arco(r, esp, arc.inicio, arc.fracao, cr, cg, cb, arcAlfa);
   // Match the rounded caps to the same tint/opacity as the curved stroke.
   // Previously gray indicators had two conspicuously brighter endpoints.

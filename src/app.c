@@ -458,6 +458,7 @@ static int    folhaCancelarTocar;
 // no Dynamic Clock da pagina de detalhes. Retomar curto continua automatico.
 static int    pedirFolhaNoPlay;
 static char   pedirFolhaAlvo[NV_STREAM_ID_CAP]; // Exact movie/episode requested while add-ons finish.
+static char   folhaAlvo[NV_STREAM_ID_CAP]; // Owner of the current stream picker.
 // Survives the asynchronous addon search so a short Resume keeps its intent.
 static int    retomarDiretoPendente;
 // Quantas renovacoes de link seguidas um canal de portal ganha antes de virar
@@ -1509,7 +1510,7 @@ static void vigiarFonteGuardada(void) {
 static void idBaseDoTitulo(char *dst, size_t tam) {
   const CatItem *c;
   if (tam) dst[0] = 0;
-  if (player_id_canal()[0]) return;
+  if (player_aberto() && player_id_canal()[0]) return;
   c = cat_item(player_aberto() ? player_indice() : detail_indice());
   if (!c || !c->imdb[0]) return;
   // This is a catalogue title, not a wire video ID. Ambiguous legacy
@@ -1521,11 +1522,26 @@ static void idBaseDoTitulo(char *dst, size_t tam) {
 // idBaseDoTitulo usa (o player aberto, senao o detalhe). Canal fica sem nome
 // e a folha cai no addon.
 static void nomeParaFolha(void) {
-  const CatItem *c = player_id_canal()[0] ? NULL
-                   : cat_item(player_aberto() ? player_indice() : detail_indice());
+  const int active=player_aberto();
+  const int channel=active && player_id_canal()[0];
+  const int index=active ? player_indice() : detail_indice();
+  const CatItem *c=channel ? NULL : cat_item(index);
+  folhaAlvo[0]=0;
+  if (active) alvoPlayer(folhaAlvo,sizeof folhaAlvo);
+  else if (c && folhaTocarT>=0 && folhaTocarE>0 && !strcmp(c->tipo,"series"))
+    cat_id_stream(index,folhaTocarT,folhaTocarE,folhaAlvo,sizeof folhaAlvo);
+  else idDoAlvo(c,folhaAlvo,sizeof folhaAlvo);
+  if (folhaAlvo[0] && !stream_pedido_do_alvo(folhaAlvo)) {
+    // The retained Continue Watching player is not the detail's owner.
+    if (active) buscarParaPlayer();
+    else if (c) {
+      stream_definir_alvo(folhaAlvo); origemFontes(c);
+      addons_buscar(folhaAlvo,c->tipo);
+    }
+  }
   stream_folha_nome(c ? c->titulo : "");
-  stream_folha_canal(player_id_canal()[0] != 0 || (c && nv_tipo_canal(c->tipo)));
-  stream_folha_item(c ? (player_aberto() ? player_indice() : detail_indice()) : -1);
+  stream_folha_canal(channel || (c && nv_tipo_canal(c->tipo)));
+  stream_folha_item(c ? index : -1);
 }
 
 static void episodioDoDetalhe(void) {
@@ -2418,7 +2434,8 @@ static void prepararAoAbrir(void) {
   unsigned g;
   int lembrada;
   if (!preparoAtivo() || ajustes_fonte_manual() || player_aberto() || player_mini_ativo() ||
-      player_retido() || aguardandoFonte || !detail_aberto() || preparoRodando) return;
+      player_retido() || aguardandoFonte || !detail_aberto() || preparoRodando ||
+      stream_folha_aberta()) return;
   if (addons_estado() == ADD_BUSCANDO || stream_n() < 1) return;
   // Ranking availability is advisory for optional prewarming, not a render
   // frame operation. Cache for at most 500 ms and invalidate on list change.
@@ -2703,6 +2720,11 @@ static void aquecerQuandoChegarem(void) {
   static int visto = -1;
   int sn;
   if (!detail_aberto() || player_aberto() || aguardandoFonte || !ajustes_fonte_aquecer()) { visto = -1; return; }
+#ifdef NV_ANDROID
+  // Do not open competing probe connections while the manual selector is
+  // visible, or while retaining a previous playback session.
+  if (stream_folha_aberta() || player_retido() || ajustes_fonte_manual()) return;
+#endif
   sn = stream_n();
   if (sn == visto) return;
   visto = sn;
@@ -3300,11 +3322,9 @@ static void vigiarAberturaManual(void) {
   }
   unsigned prazoManual = FONTE_MANUAL_PRAZO_MS;
 #ifdef NV_ANDROID
-  // Physical phone detection, not the user's chosen layout. Keep #138 TV
-  // deadline intact. A current rolling socket sample is required for grace.
-  const char *autoMobile = getenv("NUVIO_INTERFACE_AUTO");
-  if (autoMobile && autoMobile[0] == '1' && autoMobile[1] == '\0')
-    prazoManual = nv_mobile_startup_deadline(1, prazoManual, video_download_bps(), g.carregando);
+  // TV remuxes also need time to demux and initialize when socket bytes
+  // are genuinely arriving. Retain the bounded 90-second progress grace.
+  prazoManual = nv_mobile_startup_deadline(1, prazoManual, video_download_bps(), g.carregando);
 #endif
   if (!fontevolta_abertura_vencida(&g, prazoManual) &&
       !(desde > prazoManual && !g.pronto)) return;
@@ -6295,6 +6315,8 @@ void app_atualizar(float dt, Uint32 agora) {
       char alvo[NV_STREAM_ID_CAP];
       int esperaFoco = 0;
       idDoAlvo(ci, alvo, sizeof alvo);
+      if (!player_aberto() && stream_folha_aberta() && folhaAlvo[0])
+        nv_stream_id_copy(alvo,sizeof alvo,folhaAlvo);
       // ANDAR PELOS EPISODIOS NAO E PEDIR FONTES (PR #567): trocar so o
       // episodio do mesmo titulo espera o foco parar 1,2 s nele; titulo novo,
       // folha de Fontes aberta ou lista de addons mudada buscam na hora.
@@ -6308,7 +6330,8 @@ void app_atualizar(float dt, Uint32 agora) {
           esperaFoco = SDL_GetTicks() - pendDesde < 1200u;
         } }
       if (!cwEspera && !player_aberto() && aguardandoFonte != 2 && ci && ci->imdb[0] && !esperaFoco &&
-          (strcmp(alvo, ultimoAlvo) || (detail_aberto() && ultimaVersao != addons_versao()))) {
+          (strcmp(alvo, ultimoAlvo) || !stream_pedido_do_alvo(alvo) ||
+           (detail_aberto() && ultimaVersao != addons_versao()))) {
         if (!strcmp(alvo, ultimoAlvo)) printf("[addons] lista mudou: refazendo a busca de fontes de %s\n", alvo);
         snprintf(ultimoAlvo, sizeof ultimoAlvo, "%s", alvo);
         ultimaVersao = addons_versao();
@@ -7130,6 +7153,14 @@ void app_atualizar(float dt, Uint32 agora) {
     if (aguardandoFonte != 2 && stream_partes_escolheu(&pf, &pl, &pk)) abrirParte(pf, &pl, pk); }
   int fonte;
   if (aguardandoFonte != 2 && stream_folha_escolheu(&fonte)) {
+    // Fail closed on a stale async source list rather than playing another
+    // title or episode. Do not mutate the retained player on a rejected pick.
+    if (!folhaAlvo[0] || !stream_lista_do_alvo(folhaAlvo) ||
+        !stream_pedido_do_alvo(folhaAlvo)) {
+      printf("[fonte] rejected pick: stale source owner\n");
+      nomeParaFolha(); stream_folha_abrir();
+      return;
+    }
     const Stream *s = stream_item(fonte);
     // Outra fonte escolhida: o filme em partes deste titulo acabou, e o ponto
     // da parte nao vale mais (o Retomar segue a fonte nova).
@@ -7373,7 +7404,8 @@ void app_atualizar(float dt, Uint32 agora) {
     if (player_aberto()) buscarParaPlayerModo(1);
     else {
       const CatItem *ci=cat_item(detail_indice()); char id[NV_STREAM_ID_CAP];
-      idDoAlvo(ci,id,sizeof id);
+      if (folhaAlvo[0]) nv_stream_id_copy(id,sizeof id,folhaAlvo);
+      else idDoAlvo(ci,id,sizeof id);
       if (ci) { stream_definir_alvo(id); origemFontes(ci); addons_buscar_renovar(id,ci->tipo); }
     }
   }

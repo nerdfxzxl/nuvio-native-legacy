@@ -1743,6 +1743,11 @@ void video_janela_fonte(int sx, int sy, int sw, int sh, int dx, int dy, int dw, 
   ultX = X; ultY = Y; ultW = W; ultH = H; temUlt = 1;
   janelaSeMudou(X, Y, W, H, 0);
 }
+void video_android_janela_exata(int x,int y,int w,int h) {
+  if(w<=0 || h<=0) return;
+  ultX=x; ultY=y; ultW=w; ultH=h; temUlt=1;
+  janelaSeMudou(x,y,w,h,0);
+}
 int  video_recorte_fonte(void) { return 1; }
 void video_recorte_reaplicar(void) { if (temUlt) janelaKt(ultX, ultY, ultW, ultH, 0); }
 // O Kotlin escala 1920x1080 de layout para a camada real; nada a fazer aqui.

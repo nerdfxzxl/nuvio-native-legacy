@@ -374,7 +374,12 @@ void stream_definir_alvo(const char *id) {
     stream_invalidar("invalid stream target"); return;
   }
   streamAlvoRecusado=0;
-  if (strcmp(alvoPedido,id)) p3ReloadAbort();
+  if (strcmp(alvoPedido,id)) {
+    p3ReloadAbort();
+    // A new request must never expose a previous title's rows while its
+    // own addons are still pending. This also revokes old row ordinals.
+    if (alvoLista[0] && strcmp(alvoLista,id)) stream_invalidar("new source target");
+  }
   nv_stream_id_copy(alvoPedido,sizeof alvoPedido,id);
 }
 int stream_pedido_do_alvo(const char *id) {
@@ -810,6 +815,7 @@ static void filtroSelecionar(int novo);
 static int aberta, foco, grupo;
 static float rolagem, velRol;
 static int folhaNavegou; // The first configured addon wins until the user navigates.
+static int folhaReloadTopo; // Explicit All reload owns first-row focus until navigation.
 // Results arrive before the renderer below; focus state must be declared here.
 static float abreFoco = 1.0f, abreAnt;
 static int linhaAnt = -1, focoVisto = -1;
@@ -898,7 +904,7 @@ void stream_lista_acrescentar(const Stream *l, int qtd, int ordemAddon) {
   // nao muda), e nao pela linha (que muda quando entra coisa acima).
   if (aberta && grupo == 1 && n > 0 && folhaNavegou) {
     linhaAntes = foco;
-    focoIdx = filtrado(foco);
+    focoIdx = focoFixo >= 0 ? focoFixo : filtrado(foco);
     if (focoIdx < 0) linhaAntes = -1;
   }
   pthread_mutex_lock(&verTrava);
@@ -938,13 +944,13 @@ void stream_lista_acrescentar(const Stream *l, int qtd, int ordemAddon) {
   if (aberta) atualizarProvedores();
   // A linha em foco muda de lugar quando entra fonte acima dela (os grupos tem
   // altura variavel): guardada aqui e reposta no proximo montar().
-  if (aberta && !folhaNavegou) {
+  if (aberta && (!folhaNavegou || folhaReloadTopo)) {
     // Keep the logical first row at the top as earlier configured addons arrive.
     foco=0; focoVisto=0; linhaAnt=-1; abreFoco=1.0f; abreAnt=0.0f;
     focoFixo=-1; rolagem=0.0f; velRol=0.0f;
   } else if(focoIdx>=0) {
+    if (focoFixo<0) focoFixoY=linhaAntes<nOrdem?linhaTopo(linhaAntes):0;
     focoFixo=focoIdx;
-    focoFixoY=linhaAntes<nOrdem?linhaTopo(linhaAntes):0;
   }
 }
 
@@ -3971,6 +3977,12 @@ int stream_recarregar_iniciar(const char *id) {
              filtro > 0 && filtro < nProvedores ? provedores[filtro] : "");
     p3ScrollSaved = rolagem;
     p3RestorePending = 1;
+    folhaReloadTopo = filtro == 0 && grupo == -1;
+    if (folhaReloadTopo) {
+      p3RestorePending=0; p3FocusSaved=0;
+      folhaNavegou=0;
+      memoriasAba[0].valido=0;
+    }
   }
   // Revoke any pending OK from native/touch/Android *before* starting network.
   escolha = -1; escolhaGeracao = 0;
@@ -5333,6 +5345,7 @@ void stream_folha_abrir(void) {
   memset(memoriasAba, 0, sizeof memoriasAba);
   selosAnimFoco = -1; // A fresh selector opening gets one badge-strip pass.
   folhaNavegou = 0;
+  folhaReloadTopo = 0;
   p1RecuperacaoFoco = 0;
   folhaBusca[0] = 0;
   buscaAnim = 0.0f;
@@ -5815,8 +5828,11 @@ void stream_folha_evento(const SDL_Event *e) {
 #endif
   if(!aberta || e->type!=SDL_KEYDOWN) return;
   SDL_Keycode k=e->key.keysym.sym;
-  if(k==SDLK_UP||k==SDLK_DOWN||k==SDLK_LEFT||k==SDLK_RIGHT)
+  if(k==SDLK_UP||k==SDLK_DOWN||k==SDLK_LEFT||k==SDLK_RIGHT) {
     folhaNavegou=1;
+    if (folhaReloadTopo && (grupo==1 || k==SDLK_LEFT || k==SDLK_RIGHT))
+      folhaReloadTopo=0;
+  }
   if (recarregarFonteConfirmacao && k != recarregarFonteConfirmacao)
     recarregarFonteConfirmacao = 0;
   if(k==SDLK_ESCAPE || k==SDLK_AC_BACK || k==SDLK_BACKSPACE || k==SDLK_DELETE) {aberta=0;return;}
@@ -5826,6 +5842,11 @@ void stream_folha_evento(const SDL_Event *e) {
       (k==SDLK_UP || k==SDLK_DOWN || k==SDLK_LEFT ||
        k==SDLK_RIGHT)) p3RestorePending = 0;
   montar(automaticaDaFolha());
+  if (focoFixo>=0 && grupo==1) {
+    int row=linhaDe(focoFixo);
+    if(row>=0) { rolagem+=linhaTopo(row)-focoFixoY; foco=focoVisto=row; }
+    focoFixo=-1;
+  }
   int nf=nOrdem;
   if(grupo==1 && stream_detalhe_tecla_abre(e)) {
     int i=filtrado(foco);
@@ -6062,6 +6083,11 @@ void stream_folha_atualizar(float dt, Uint32 agora) {
   refinarCartoes(automaticaDaFolha());
 #endif
   p3RestaurarAposResposta();
+  if (folhaReloadTopo && filtro==0 && addons_estado()!=ADD_BUSCANDO && nOrdem>0) {
+    grupo=1; foco=focoVisto=0; linhaAnt=-1; focoFixo=-1;
+    rolagem=velRol=0; abreFoco=1; abreAnt=0;
+    folhaReloadTopo=0;
+  }
   // On failed recovery, focus the first AVAILABLE stream (not a rejected,
   // outside-cache or informational row). A user D-pad move takes precedence.
   if (p1RecuperacaoFoco) {
