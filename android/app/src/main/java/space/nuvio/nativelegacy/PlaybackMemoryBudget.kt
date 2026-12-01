@@ -27,12 +27,13 @@ internal object PlaybackMemoryBudget {
         val minimum = minOf(25, safe)
         val slots = count.coerceIn(2, 6) + 2
         val selectedChunk = if (enabled) requestedChunkMb.coerceIn(1, device.maxChunkMb) else 0
-        // Auto has an explicit bitrate-aware target; retain 50 MB on unknown
-        // bitrates when it fits. Reduce HTTP chunks first for manual requests.
+        // Auto uses the remaining memory budget, not an unreliable source
+        // label. Reduce HTTP chunks first for manual requests.
         val autoRoom = (safe - slots * selectedChunk).coerceAtLeast(minimum)
-        val target = if (requestedMb > 0) requestedMb else
-            maxOf(50L, kbps.coerceAtLeast(0).toLong() * 1000L * 30 / 8 / 1048576)
-                .coerceAtMost(autoRoom.toLong()).toInt()
+        // As upstream BitrateAwareLoadControl does: the device memory
+        // ceiling is the target. The time ceiling stops low-bitrate streams.
+        // Advertised/average bitrate must not starve VBR peaks.
+        val target = if (requestedMb > 0) requestedMb else autoRoom
         val want = target.coerceIn(minimum, safe)
         val chunk = if (enabled) minOf(selectedChunk,
             ((safe - want) / slots).coerceAtLeast(1),

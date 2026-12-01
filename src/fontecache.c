@@ -2,6 +2,10 @@
 #include "fontecache.h"
 #include "addons.h"
 #include "player.h"
+#ifdef NV_ANDROID
+#include "detail.h"
+#include "streams.h"
+#endif
 #include "perfisessao.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -462,6 +466,14 @@ void fontecache_engatilhar(const char *idAntes, const char *baseAntes,
 }
 
 void fontecache_avancar(void) {
+#ifdef NV_ANDROID
+  // Nearby-title prefetch is speculative; foreground detail, stream selector
+  // and active video own the CPU, memory bandwidth and network.
+  if (detail_aberto() || stream_folha_aberta() || player_aberto()) {
+    fontecache_ceder();
+    return;
+  }
+#endif
   if (player_carregando()) return;
   tentar();
 }

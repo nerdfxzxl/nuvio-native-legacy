@@ -1,1 +1,1 @@
-APK integration after 146: source ownership and focus recovery, progress-aware startup, shared standard heap memory budgeting, HTTP allocation, exact virtual geometry and single-stroke spinner. Full validation.
+APK after 147: hard startup resource limits, terminal stop, forward sample reserve and same-range HTTP recovery; shared detail/selector workload and diagnostics. Full validation.

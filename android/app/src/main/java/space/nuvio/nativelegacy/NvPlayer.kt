@@ -616,7 +616,10 @@ object NvPlayer {
         cancelarStartupSeek()
         invalidarQuadroSuperficie()
         restoreAfr()
-        try { player?.pause() } catch (e: Exception) { Log.w(TAG, "pause after video failure: $e") }
+        // Pausing alone leaves Media3 free to fill its buffer. Stop the
+        // owned loader as well; explicit Retry creates a new session.
+        recursosAtuais?.carga?.cancelada = true
+        try { player?.stop() } catch (e: Exception) { Log.w(TAG, "stop after video failure: $e") }
         ev(EV_VIDEO_FALHA, motivo, codigo, geracao)
     }
 
@@ -696,7 +699,8 @@ object NvPlayer {
 
     private class CargaPlayer(val minMs: Int, maxMs: Int, val bytes: Int, preparando: Boolean, val profile: RamBufferProfile) :
         DefaultLoadControl(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
-            minMs, maxMs, profile.startMs, profile.rebufferMs, bytes, profile.preferTime,
+            minMs, maxMs, profile.startMs, profile.rebufferMs,
+            bytes - minOf(bytes / 8, 8 shl 20), profile.preferTime,
             profile.backMs, profile.keepKeyframe) {
         @Volatile var adotada = !preparando
         @Volatile var cancelada = false
@@ -720,13 +724,25 @@ object NvPlayer {
             if (cancelada) throw InterruptedIOException("preparation canceled")
         }
         fun cheio() = allocator.totalBytesAllocated >= tetoPreparo
-        override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
-            if (adotada) allocator.totalBytesAllocated < bytes && super.shouldContinueLoading(parameters)
-            else parameters.bufferedDurationUs < PREPARO_MAX_US && allocator.totalBytesAllocated < tetoPreparo
-        override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean =
-            if (adotada) super.shouldStartPlayback(parameters) ||
-                (parameters.bufferedDurationUs > 0 && allocator.totalBytesAllocated >= bytes)
-            else parameters.bufferedDurationUs >= 2_500_000L || allocator.totalBytesAllocated >= tetoPreparo
+        override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
+            if (cancelada) return false
+            if (!adotada) return parameters.bufferedDurationUs < PREPARO_MAX_US &&
+                allocator.totalBytesAllocated < tetoPreparo
+            // Keep a small forward-sample reserve inside the device budget.
+            // Container indexes/back-buffer samples can reach the soft byte
+            // target before one second of playable media exists.
+            return allocator.totalBytesAllocated < bytes &&
+                (parameters.bufferedDurationUs < 1_000_000L || super.shouldContinueLoading(parameters))
+        }
+        override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
+            if (cancelada) return false
+            if (!adotada) return parameters.bufferedDurationUs >= 2_500_000L ||
+                allocator.totalBytesAllocated >= tetoPreparo
+            val floorUs = minOf(if (parameters.rebuffering) profile.rebufferMs else profile.startMs,
+                if (parameters.rebuffering) 1500 else 1000).toLong() * 1000L
+            return parameters.bufferedDurationUs >= floorUs &&
+                (super.shouldStartPlayback(parameters) || allocator.totalBytesAllocated >= bytes)
+        }
     }
 
     // Adoption keeps the samples already buffered. At its next progressive
@@ -1034,6 +1050,10 @@ object NvPlayer {
         @Volatile var outputRate = -1
         var routeShapeKey: AudioRouteP5D.Key? = null
         val frameDeadline = FrameHoldP2B.ReadyDeadline()
+        val startupGuard = StartupMediaGuard()
+        var lastStartupReport = 0L
+        var rebufferSince = 0L
+        var rebufferReportAt = 0L
         var alternateAudioTried = false
         val tap = AudioSyncTap(
             { pcm, n, pts -> if (adotado) try { nativeAudioPcm(pcm, n, pts) } catch (_: UnsatisfiedLinkError) {} },
@@ -2506,6 +2526,33 @@ object NvPlayer {
             val p = player ?: return
             recursosAtuais?.let { r ->
                 audioRouteTick(minha, r)
+                val now = SystemClock.elapsedRealtime()
+                val tracks = p.currentTracks.groups
+                val audioOnly = tracks.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected } &&
+                    tracks.none { it.type == C.TRACK_TYPE_VIDEO }
+                val payload = r.parallelStats.bytes.get() + r.contadorHttp.bytes().coerceAtLeast(0L)
+                val forwardMs = (p.bufferedPosition - p.currentPosition).coerceAtLeast(0L)
+                val guard = r.startupGuard.observe(now, payload,
+                    estavelEmitido || (audioOnly && p.playbackState == Player.STATE_READY),
+                    routeForeground && !afrSuspended && !pausaPedida &&
+                        !videoOutputFailed && !p.isCurrentMediaItemLive)
+                if (guard != null) {
+                    relatarAudio(minha, "startup-stop=$guard bytes=$payload forwardMs=$forwardMs state=${p.playbackState} loading=${p.isLoading} mime=${p.videoFormat?.sampleMimeType} codecs=${p.videoFormat?.codecs} decoder=$videoDecoderName selectedVideo=${tracks.any { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }} first=$quadroVisto stable=$estavelEmitido")
+                    falhaVideo(minha, if (superficie?.holder?.surface?.isValid != true)
+                        HdrPolicyP5.FAIL_SURFACE else HdrPolicyP5.FAIL_DECODER, 0, geracaoNative)
+                    return
+                }
+                if (!estavelEmitido && !audioOnly && now-r.lastStartupReport >= 5000L) {
+                    r.lastStartupReport = now
+                    relatarAudio(minha, "startup state=${p.playbackState} bytes=$payload forwardMs=$forwardMs allocator=${r.carga.allocator.totalBytesAllocated} loading=${p.isLoading} decoder=$videoDecoderName first=$quadroVisto stable=$estavelEmitido")
+                }
+                if (estavelEmitido && p.playWhenReady && p.playbackState == Player.STATE_BUFFERING) {
+                    if (r.rebufferSince == 0L) { r.rebufferSince=now; r.rebufferReportAt=0L }
+                    if (now-r.rebufferSince >= 2000L && now-r.rebufferReportAt >= 5000L) {
+                        r.rebufferReportAt=now
+                        relatarAudio(minha, "rebuffer elapsedMs=${now-r.rebufferSince} bytes=$payload forwardMs=$forwardMs allocator=${r.carga.allocator.totalBytesAllocated}/${r.carga.bytes} loading=${p.isLoading} parallel=${r.parallelStats.conexoes.get()} decoder=$videoDecoderName")
+                    }
+                } else r.rebufferSince=0L
                 val waiting = !estavelEmitido && !videoOutputFailed && routeForeground && !afrSuspended &&
                     p.playWhenReady && p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
                     p.playbackState == Player.STATE_READY && r.routeHasVideo && !r.routeTx.active

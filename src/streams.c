@@ -4761,6 +4761,8 @@ static float alturaLinha(int i, int automatica, float abertura, int cabProv) {
 #ifdef NV_ANDROID
     if (lista[i].display.length && t->cardHeight >= 0)
       return provH + cardChromeHeight() + (t->cardHeight ? t->cardHeight : 150.0f);
+    if (!lista[i].display.length && !t->descMedida)
+      return provH + 14.0f + FOLHA_SELO_NUVIO_H + 8.0f + 34.0f + 84.0f + 14.0f;
 #endif
     textoAddonMedirCompleto(t, &lista[i]);
     const char *desc = descricaoAddon(&lista[i]);
@@ -5054,8 +5056,15 @@ static void refinarCartoes(int automatica) {
     for (; row < nOrdem && linhaY[row] + delta < rolagem + fmaxf(0.0f, folhaBase - FOLHA_TOPO) + 420; ++row) {
       linhaY[row] += delta;
       int i = ordem[row];
-      if (i < 0 || !lista[i].display.length || width <= 0) continue;
+      if (i < 0 || width <= 0) continue;
       TextoAddon *t = textoAddonDa(i);
+      if (!lista[i].display.length) {
+        float old = linhaH[row];
+        textoAddonMedirCompleto(t,&lista[i]);
+        float h=alturaLinha(i,automatica,0,linhaCabProv[row]);
+        delta+=h-old; linhaH[row]=h;
+        continue;
+      }
       if (t->cardWidth == width && t->cardHeight > 0) continue;
       Uint32 now = SDL_GetTicks();
       if (t->cardWidth != width) {

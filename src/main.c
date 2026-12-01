@@ -153,7 +153,7 @@ static void perfTvFrame(Uint32 now, double ms) {
     // Profile either native scrolling selector on the physical TV, without
     // requiring root or adb properties. One sample per ~3 seconds.
     enabled |= stream_folha_relogio_expandido() ||
-               detail_episodios_netflix_aberto();
+               detail_episodios_netflix_aberto() || detail_aberto();
 #endif
     if (!enabled && perftv_enabled && perftv_flush(&perfTv, line, sizeof line)) {
       perfTvReport(line);

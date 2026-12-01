@@ -529,6 +529,10 @@ class ParaleloDataSource(
         unicaIn = input
         stats.conexoes.incrementAndGet()
         unicaOrigem = PassivoMedidor.origemDe(c.url)
+        if (c.responseCode == 200 && pos > 8L * 1024 * 1024) {
+            desconectar(c)
+            throw FalhaDownloadParalelo(IOException("Server ignored a large HTTP byte range"))
+        }
         if (c.responseCode == 200 && pos > 0) {
             val scratch = ByteArray(32 * 1024)
             var remaining = pos
@@ -627,6 +631,17 @@ class ParaleloDataSource(
         throw FalhaDownloadParalelo(ultimoErro ?: IOException("pedaco $ini-$ult falhou"))
     }
 
+    private fun continueSerialAtPlayhead(): Unit {
+        conferirCancelamento()
+        serialOnly.set(true)
+        stopWorkers()
+        val url = urlFinal ?: throw IOException("Missing HTTP source")
+        val spec = serialSpec ?: throw IOException("Missing HTTP byte window")
+        val remaining = spec.subrange(pos - spec.position, fim - pos)
+        Log.i(TAG, "Parallel chunk stalled; continuing verified range at byte $pos")
+        validatedSerial(conectarComRetry(url, pos, fim - 1), remaining, fim - 1)
+    }
+
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         conferirCancelamento()
@@ -653,19 +668,20 @@ class ParaleloDataSource(
         if (b == null || pos >= bufIni + b.size) {
             val f = pedidos.remove(pos) ?: run { encher(); pedidos.remove(pos) }
                 ?: throw IOException("pedaco $pos nao foi pedido")
-            b = try { f.get(60, TimeUnit.SECONDS) }
+            val chunkWait = (8L + pedacoAtual.toLong() / (4L shl 20)).coerceAtMost(25L)
+            b = try { f.get(chunkWait, TimeUnit.SECONDS) }
                 catch (e: java.util.concurrent.ExecutionException) {
-                    if (e.cause !is UnreliableRange) throw (e.cause as? IOException) ?: IOException(e.cause)
-                    conferirCancelamento()
-                    serialOnly.set(true)
-                    stopWorkers()
-                    val url = urlFinal ?: throw IOException("Missing HTTP source")
-                    val spec = serialSpec ?: throw IOException("Missing HTTP byte window")
-                    val remaining = spec.subrange(pos - spec.position, fim - pos)
-                    validatedSerial(conectarComRetry(url, pos, fim - 1), remaining, fim - 1)
+                    val cause=e.cause
+                    if (cause !is UnreliableRange && cause !is FalhaDownloadParalelo)
+                        throw (cause as? IOException) ?: IOException(cause)
+                    continueSerialAtPlayhead()
                     return read(buffer, offset, length)
                 }
-                catch (e: java.util.concurrent.TimeoutException) { throw IOException("pedaco $pos demorou mais de 60 s") }
+                catch (e: java.util.concurrent.TimeoutException) {
+                    f.cancel(true)
+                    continueSerialAtPlayhead()
+                    return read(buffer, offset, length)
+                }
                 catch (e: InterruptedException) { Thread.currentThread().interrupt(); throw cancelado(e) }
                 catch (e: java.util.concurrent.CancellationException) { throw cancelado(e) }
             conferirCancelamento()
