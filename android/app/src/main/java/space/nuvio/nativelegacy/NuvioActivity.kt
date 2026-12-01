@@ -73,8 +73,8 @@ class NuvioActivity : SDLActivity() {
     private var p6RestoreToken = ""
     private val streamCardText by lazy { StreamCardText(this) }
 
-    // Read-only UI diagnostics. The memory estimate uses the existing Legacy
-    // allocator limits, not NuvioTV's native allocator budget.
+    // Read-only UI diagnostics. Settings and playback use the same
+    // device-tier standard heap budget (not the native performance engine).
     private var lastUiThermalAt = -1L
     private var lastUiThermal = -1L
     private var lastUiThermalStatus = -1L
@@ -85,9 +85,9 @@ class NuvioActivity : SDLActivity() {
         val total = am?.let { manager ->
             android.app.ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }.totalMem
         } ?: 0L
-        val low = am != null && (am.isLowRamDevice || am.memoryClass <= 128 || total in 1L..(3L shl 30))
-        val cap = if (low) minOf(heap / 5, 80L shl 20) else minOf(heap / 3, 192L shl 20)
-        val parallel = minOf(heap / 12, if (low) 12L shl 20 else 32L shl 20)
+        val budget = PlaybackMemoryBudget.device(heap, total)
+        val cap = budget.safeMb.toLong() shl 20
+        val parallel = budget.maxChunkMb.toLong() shl 20
         val now = android.os.SystemClock.elapsedRealtime()
         if (lastUiThermalAt < 0 || now - lastUiThermalAt >= 10000L) {
             lastUiThermalAt = now

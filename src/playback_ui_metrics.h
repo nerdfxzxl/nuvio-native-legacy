@@ -63,24 +63,27 @@ static inline void nv_ui_details(char out[NV_UI_DETAILS_N][NV_UI_DETAIL_LEN]) {
   memset(out,0,NV_UI_DETAILS_N*NV_UI_DETAIL_LEN);
 }
 #endif
-// Preview requested RAM against the existing hard cap + read-ahead budget.
-// Auto is the maximum planned buffer (bitrate unknown before playback).
-// Manual is the requested value, BEFORE the engine's existing safety clamp.
-static inline int nv_ui_buffer_estimate(int64_t cap, int64_t parallel, int preset,
+// NuvioTV standard heap tier: requested target + (connections+2) chunks.
+// Display the warning limit, separately from the safe allocation budget.
+// Auto displays a conservative upper estimate for the unknown stream bitrate.
+// Returns 1 safe, 2 warning, -1 danger, 0 unavailable.
+static inline int nv_ui_buffer_estimate(int64_t cap, int64_t maxChunk, int preset,
                                         int enabled, int count, int chunkMb,
                                         int *requestedMb, int *limitMb) {
-  if (cap<=0 || parallel<0) return 0;
-  if (count<1) count=1;
-  int64_t chunk=(int64_t)chunkMb*1048576;
-  int64_t bounded=parallel/(count+1);
-  if (chunk>bounded) chunk=bounded;
-  if (chunk<131072) chunk=131072;
-  int64_t overhead=enabled?chunk*(count+1):0;
-  int64_t requested=preset>0?(int64_t)preset*1048576:cap;
-  *requestedMb=(int)((requested+overhead+1048575)/1048576);
-  int64_t totalLimit=cap+(enabled?parallel:0);
-  *limitMb=(int)((totalLimit+1048575)/1048576);
-  // Flag the requested buffer against its own cap as well as the total.
-  return requested>cap || requested+overhead>totalLimit ? -1 : 1;
+  if (cap<=0 || maxChunk<=0) return 0;
+  int64_t safe=cap/1048576, tier=maxChunk/1048576;
+  if (safe<1 || tier<1) return 0;
+  if (count<2) count=2;
+  if (count>6) count=6;
+  if (chunkMb<1) chunkMb=1;
+  if (chunkMb>tier) chunkMb=(int)tier;
+  int64_t overhead=enabled?(int64_t)(count+2)*chunkMb:0;
+  int64_t automatic=safe-overhead, minimum=safe<25?safe:25;
+  if (automatic<minimum) automatic=minimum;
+  int64_t requested=(preset>0?preset:automatic)+overhead;
+  int64_t warning=safe*5/4;
+  *requestedMb=(int)requested;
+  *limitMb=(int)warning;
+  return requested>warning?-1:requested>safe?2:1;
 }
 #endif

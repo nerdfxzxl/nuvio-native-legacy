@@ -28,9 +28,10 @@ code=r'''
 #include "playback_ui_metrics.h"
 int main(void) {
   int r,l;
-  assert(nv_ui_buffer_estimate(80LL<<20,12LL<<20,64,1,4,4,&r,&l)==1 && r<=l);
-  assert(nv_ui_buffer_estimate(80LL<<20,12LL<<20,256,1,4,4,&r,&l)==-1 && r>l);
-  assert(nv_ui_buffer_estimate(192LL<<20,32LL<<20,0,1,4,4,&r,&l)==1 && r<=l);
+  assert(nv_ui_buffer_estimate(100LL<<20,16LL<<20,64,1,4,4,&r,&l)==1 && r==88 && l==125);
+  assert(nv_ui_buffer_estimate(100LL<<20,16LL<<20,100,1,4,4,&r,&l)==2 && r==124 && l==125);
+  assert(nv_ui_buffer_estimate(100LL<<20,16LL<<20,256,1,4,16,&r,&l)==-1 && r==352 && l==125);
+  assert(nv_ui_buffer_estimate(256LL<<20,128LL<<20,0,1,4,4,&r,&l)==1 && r==256 && l==320);
   assert(nv_ui_buffer_estimate(0,0,64,1,4,4,&r,&l)==0);
 }
 '''

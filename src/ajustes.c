@@ -1929,7 +1929,11 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("RAM target", V_BUFFER, 4),
   ESC("Parallel HTTP downloads", V_LIGA, 2),
   NUM("HTTP connections", 2, 6, 1, NULL),
-  NUM("HTTP chunk size", 1, 4, 1, " MiB"),
+#ifdef NV_ANDROID
+  NUM("HTTP chunk size", 1, 128, 1, " MB"),
+#else
+  NUM("HTTP chunk size", 1, 4, 1, " MB"),
+#endif
   ESC("Automatic frame rate (AFR)", V_VIDRO_FOSCO, 2),
   ESC("Resolution badge", V_LIGA, 2), ESC("HDR / Dolby Vision badge", V_LIGA, 2),
   ESC("Atmos badge", V_LIGA, 2), ESC("Audio codec badge", V_LIGA, 2), ESC("Audio channels badge", V_LIGA, 2),
@@ -3413,7 +3417,13 @@ void ajustes_buffer_profile(int averageBps, int out[8]) {
   out[5] = valor[first + 5] == 0;
   out[6] = valor[first + 6] == 0;
   // -1 inherits the existing free-RAM-checked All Streams target.
+#ifdef NV_ANDROID
+  // The shared Android allocation policy owns the final device-safe clamp.
+  int preset=valor[low?AJ_BUF_LOW_RAM:AJ_BUFFER];
+  out[7]=preset>=1&&preset<=3?32<<preset:0;
+#else
   out[7] = low ? cacheboost_buffer_mb(valor[AJ_BUF_LOW_RAM], memlog_livre_mb()) : -1;
+#endif
 }
 int ajustes_buffer_preset(void) {
   int v = valor[AJ_BUFFER];

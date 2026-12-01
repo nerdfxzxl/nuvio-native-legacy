@@ -1,1 +1,1 @@
-APK integration after 145: selector text continuity, HDR overlay/subtitle luminance, aspect geometry, conservative encoded-bar masking, and verified DV target profile capability. Full preflight; physical acceptance pending.
+APK integration after 146: source ownership and focus recovery, progress-aware startup, shared standard heap memory budgeting, HTTP allocation, exact virtual geometry and single-stroke spinner. Full validation.

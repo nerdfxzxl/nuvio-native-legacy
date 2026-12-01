@@ -1410,7 +1410,9 @@ static void ajRamEstimate(int low,float x,float y,float w,float h,float a,int ri
   char note[112];
   if(status) snprintf(note,sizeof note,"Estimated RAM: %s%d / %d MB",mb?"":"≤ ",requested,limit);
   else snprintf(note,sizeof note,"Estimated RAM: unavailable");
-  int cr=status<0?244:status>0?78:170,cg=status<0?67:status>0?211:170,cb=status<0?54:status>0?124:170;
+  int cr=status<0?244:status==2?255:status>0?78:170,
+      cg=status<0?67:status==2?152:status>0?211:170,
+      cb=status<0?54:status==2?0:status>0?124:170;
   TxtLinha usage=txt_linha_corta(TXT_G18M,note,cr,cg,cb,255,fmaxf(1,w-20));
   float bw=right?fminf(w,usage.w+20):w;
   GfxRect badge={right?x+w-bw:x,y,bw,h};

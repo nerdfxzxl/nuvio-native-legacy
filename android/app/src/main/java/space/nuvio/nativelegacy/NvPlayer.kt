@@ -1655,7 +1655,7 @@ object NvPlayer {
     private data class HttpConfig(val enabled: Boolean, val count: Int, val chunkMb: Int)
     @Volatile private var httpSettings = HttpConfig(true, 4, 4)
     @JvmStatic fun httpConfig(enabled: Int, count: Int, chunkMb: Int) {
-        httpSettings = HttpConfig(enabled != 0, count.coerceIn(2, 6), chunkMb.coerceIn(1, 4))
+        httpSettings = HttpConfig(enabled != 0, count.coerceIn(2, 6), chunkMb.coerceIn(1, 128))
     }
     private val nextProfile = ThreadLocal<RamBufferProfile>()
     private var activeBufferProfile = RamBufferProfile()
@@ -1863,19 +1863,14 @@ object NvPlayer {
         val totalMem = am?.let { a -> android.app.ActivityManager.MemoryInfo().also { a.getMemoryInfo(it) }.totalMem } ?: 0L
         val poucaRam = (am != null && (am.isLowRamDevice || am.memoryClass <= 128 ||
                         (totalMem in 1L..(3L shl 30)))).also { poucaRamAparelho = it }
-        val tetoBuffer = if (poucaRam) (heap / 8).coerceIn(24L shl 20, 48L shl 20).toInt()
-                         else (heap / 4).coerceIn(32L shl 20, 96L shl 20).toInt()
-        // preset = MiB from Settings (0 Auto). ExoPlayer holds it in the Java heap: never past heap/3.
-        // Auto with a high declared bitrate: 48 MB is ~7 s of a 52.8 Mbps remux
-        // (TCL rebuffered every 12-30 s). Aim at 30 s of it, never past heap/5
-        // and 80 MB on low RAM (the 575 MB PSS kill), heap/3 and 192 MB otherwise.
-        val porBitrate = kbps.toLong() * 1000 / 8 * 30
-        val tetoAlto = if (poucaRam) minOf(heap / 5, 80L shl 20) else minOf(heap / 3, 192L shl 20)
-        val autoBytes = porBitrate.coerceAtMost(tetoAlto).coerceAtLeast(tetoBuffer.toLong()).toInt()
         val targetMb = if (profile.targetMb >= 0) profile.targetMb else preset
         val (minMs, maxMs) = profile.durations(targetMb > 0)
-        val bytes = if (targetMb > 0) minOf(targetMb.toLong() shl 20, tetoAlto).toInt()
-                    else minOf(autoBytes.toLong(), tetoAlto).toInt()
+        val configSnapshot = httpSettings
+        val memoryBudget = PlaybackMemoryBudget.device(heap, totalMem)
+        val allocation = PlaybackMemoryBudget.plan(memoryBudget, targetMb, kbps,
+            configSnapshot.enabled, configSnapshot.count, configSnapshot.chunkMb)
+        val bytes = allocation.bufferMb shl 20
+        Log.i(TAG, "[memory-budget] safe=${memoryBudget.safeMb} warning=${memoryBudget.warningMb} requested=$targetMb effective=${allocation.bufferMb} parallel=${allocation.overheadMb}")
         val r = RecursosPlayer(CargaPlayer(minMs, maxMs, bytes, preparando, profile), maxMs,
             if (preparando) idiomaAudio else "")
         val pm = act.packageManager
@@ -1938,12 +1933,12 @@ object NvPlayer {
                 r.cache = c; r.cacheEstado = estado
             }
             r.rede = { token ->
-                val config = httpSettings
-                val budget = minOf(heap / 12, if (poucaRam) 12L shl 20 else 32L shl 20)
-                val chunk = minOf(config.chunkMb shl 20, (budget / (1 + config.count)).toInt()).coerceAtLeast(128 shl 10)
-                val rede: DataSource.Factory = if (limited) serialHttp
+                // Same immutable memory plan as the playback allocator. A
+                // later settings edit belongs to the next opening, not this one.
+                val rede: DataSource.Factory = if (limited || !configSnapshot.enabled || allocation.chunkBytes <= 0)
+                    serialHttp
                     else ParaleloDataSource.Factory(ua, props, http, medidor, token, r.parallelStats,
-                        if (config.enabled) config.count else 1, chunk)
+                        configSnapshot.count, allocation.chunkBytes)
                 r.cache?.fabrica(rede) { r.carga.cancelada } ?: rede
             }
             val origemPreparo = r.cache?.fabrica(serialHttp) { r.carga.cancelada } ?: serialHttp
