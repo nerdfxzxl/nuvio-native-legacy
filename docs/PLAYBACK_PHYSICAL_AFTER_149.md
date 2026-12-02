@@ -1,0 +1,9 @@
+# TV follow-up after APK 149
+
+APK 149 compiled successfully but user has not physically tested it. User reports excellent phone throughput, playback and smoothness on earlier builds, with the failures on the Xiaomi TV. Retain 149 exact-range HTTP compatibility and scroll adjustment; don't assume they passed physical acceptance.
+
+Findings: TV hardware-first policy pruned non-hardware-class candidates when any hardware candidate advertised support, even if that decoder subsequently fails. Keep all stock candidates, hardware first, without weakening existing actual-format and DV/DRM validation. Phone candidate list unchanged. TV downloader queues one spare chunk ahead of configured workers; existing (connections+2) allocation covers current plus queued chunks, phone queue unchanged. Log actual per-open physical device classification and effective buffer/chunk sizes, and enable sanitized unsupported-video diagnostics on TV. This is not a full upstream parallel engine port. Actual speed requires physical measurement.
+
+On physical Android TV automatic UI resolution favors the 1080p surface, rather than approving expensive 4K UI from home-only measurements. Explicit 4K and explicit app upscaling stay available. Also explicitly request the TV holder size when the request is the normal logical size, since SDL window creation alone doesn't resize it. This changes the UI drawable, not the hardware video plane, output video resolution or refresh-rate limit. Phone layout holder unchanged.
+
+Outstanding: source-specific failing file's actual decoder/extractor error, physical playback and rebuffering, measured TV network throughput, actual UI frame cadence and aspect/HDR verification. No full upstream Dolby Vision extractor/container port in this commit. Preserve prior data guard; no repeated high-data tests requested. New tests cover fallback ordering and bounded queue, source contract in APK preflight.

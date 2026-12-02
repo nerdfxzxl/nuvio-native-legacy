@@ -70,6 +70,7 @@ jobs:
             python3 tests/player_info_142.py
             python3 tests/physical_recovery_146.py
             python3 tests/physical_recovery_147.py
+            python3 tests/physical_recovery_149.py
           fi
 
       - name: Stage and validate Android artwork before native dependencies or P2P

@@ -103,6 +103,7 @@ class ParaleloDataSource(
     private val dormir: (Long) -> Unit = { Thread.sleep(it) },
     val stats: Estat = Estat(),
     private val serialOnly: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(),
+    private val extraPrefetch: Boolean = false,
 ) : BaseDataSource(true) {
 
     // ESTATISTICAS AO VIVO (src/estatvivo.h, via NvPlayer.nativeStats): o que
@@ -159,12 +160,13 @@ class ParaleloDataSource(
                   private val unica: HttpDataSource.Factory,
                   private val medidor: PassivoMedidor? = null,
                   private val token: Long = 0L, private val stats: Estat = Estat(),
-                  private val connections: Int = CONEXOES, private val chunk: Int = PEDACO) : DataSource.Factory {
+                  private val connections: Int = CONEXOES, private val chunk: Int = PEDACO,
+                  private val extraPrefetch: Boolean = false) : DataSource.Factory {
         // Uma fabrica por sessao do player (NvPlayer): o destino vale para todas
         // as aberturas dela.
         private val destinos = DestinosAddon()
         private val serialOnly = java.util.concurrent.atomic.AtomicBoolean(connections <= 1)
-        override fun createDataSource(): DataSource = Seletor(ua, props, unica.createDataSource(), medidor, token, destinos, stats, connections, chunk, serialOnly)
+        override fun createDataSource(): DataSource = Seletor(ua, props, unica.createDataSource(), medidor, token, destinos, stats, connections, chunk, serialOnly, extraPrefetch)
     }
 
     // Escolhe por pedido: paralelo para arquivo progressivo, unica para o resto.
@@ -174,13 +176,15 @@ class ParaleloDataSource(
                           private val medidor: PassivoMedidor?, private val token: Long,
                           private val destinos: DestinosAddon, private val stats: Estat,
                           private val connections: Int, private val chunk: Int,
-                          private val serialOnly: java.util.concurrent.atomic.AtomicBoolean) : DataSource {
+                          private val serialOnly: java.util.concurrent.atomic.AtomicBoolean,
+                          private val extraPrefetch: Boolean) : DataSource {
         private var atual: DataSource? = null
         private val ouvintes = ArrayList<androidx.media3.datasource.TransferListener>()
         override fun open(dataSpec: DataSpec): Long {
             val d = if (serve(dataSpec.uri) && dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET && dataSpec.httpBody == null)
                 ParaleloDataSource(ua, props + dataSpec.httpRequestHeaders, connections, chunk,
-                    medidor, token, destinos, stats = stats, serialOnly = serialOnly).also { p ->
+                    medidor, token, destinos, stats = stats, serialOnly = serialOnly,
+                    extraPrefetch = extraPrefetch).also { p ->
                 for (o in ouvintes) p.addTransferListener(o)
             } else unica
             atual = d
@@ -599,7 +603,8 @@ class ParaleloDataSource(
         conferirCancelamento()
         val ex = exec ?: return
         val u = urlFinal ?: return
-        while (pedidos.size < conexoes && proximoPedido < fim) {
+        val depth = conexoes + if (extraPrefetch) 1 else 0
+        while (pedidos.size < depth && proximoPedido < fim) {
             val ini = proximoPedido
             val ult = ini + minOf(fim - ini, pedacoAtual.toLong()) - 1
             pedidos[ini] = ex.submit<ByteArray> { baixar(u, ini, ult) }

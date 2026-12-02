@@ -1317,7 +1317,11 @@ int main(int argc, char **argv) {
     pediu4k = quer4k;
     // AUTOMATIC (resolucao.h): ask for the 4K surface only on a 4K display, and
     // only while the verdict for this TV + this app version is "probe" or "4K".
-    if (resolucaoDaTv() && ajustes_res_auto() && !quer4k) {
+    if (resolucaoDaTv() && ajustes_res_auto() && !quer4k
+#ifdef NV_ANDROID
+        && !(getenv("NUVIO_INTERFACE_AUTO") && !strcmp(getenv("NUVIO_INTERFACE_AUTO"),"0"))
+#endif
+        ) {
       char *mem = dados_ler(RES_ARQ_AUTO);
       int est = res_auto_ler(mem, NV_VERSAO);
       SDL_DisplayMode dm; int tela4k = SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w >= 3840;
@@ -1350,7 +1354,12 @@ int main(int argc, char **argv) {
   // SDL_CreateWindow nao muda nada. Ver android_pedir_superficie.
   // TV mode preserves the integration surface; app mode explicitly asks for 4K,
   // and 720p explicitly asks for 1280x720 (the TV scaler upscales for free).
-  if (pedeW > (int)NV_TELA_W || pedeW < (int)NV_TELA_W)
+  // SDL_CreateWindow alone does not resize the Android holder. A physical
+  // TV otherwise may retain a full 4K drawable even in 1080p UI mode.
+  // Do not alter the phone's layout-sized holder.
+  if (pedeW > (int)NV_TELA_W || pedeW < (int)NV_TELA_W ||
+      (resolucaoDaTv() && getenv("NUVIO_INTERFACE_AUTO") &&
+       !strcmp(getenv("NUVIO_INTERFACE_AUTO"),"0")))
     android_pedir_superficie(pedeW, pedeH);
 #endif
   const char *windowTitle = "Nuvio";

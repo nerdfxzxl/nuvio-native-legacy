@@ -359,6 +359,16 @@ class ParaleloDataSourceTest {
         }
     }
 
+    @Test fun tvPrefetchUsesOneExtraQueuedRange() {
+        val source = ParaleloDataSource(null, emptyMap(), conexoes = 2, pedaco = 1 shl 20,
+            novaConexao = { url -> ConexaoFaixa(url, 12L * 1024 * 1024) }, extraPrefetch = true)
+        val pending = ParaleloDataSource::class.java.getDeclaredField("pedidos").apply { isAccessible = true }
+        try {
+            source.open(DataSpec.Builder().setUri(android.net.Uri.parse("https://example.invalid/file.mkv")).build())
+            assertEquals(3, (pending.get(source) as Map<*, *>).size)
+        } finally { source.close() }
+    }
+
     @Test fun exactRangesWithoutETagStillUseParallel() {
         val source = ParaleloDataSource(null, emptyMap(), novaConexao = { url ->
             object : ConexaoFaixa(url, 24L * 1024 * 1024) {

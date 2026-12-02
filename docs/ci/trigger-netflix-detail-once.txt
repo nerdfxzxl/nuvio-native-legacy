@@ -1,1 +1,1 @@
-APK after 148: support exact HTTP ranges on servers omitting strong ETag; retain available validators; moderate selector and detail scroll spring. Full validation.
+APK after 149: TV-specific queue depth, retain valid fallback codecs, effective settings diagnostics, explicit UI holder sizing. Full validation.

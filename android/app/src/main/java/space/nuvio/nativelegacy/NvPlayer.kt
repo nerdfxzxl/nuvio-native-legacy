@@ -1899,6 +1899,7 @@ object NvPlayer {
                 android.content.res.Configuration.UI_MODE_TYPE_TELEVISION,
             pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEVISION),
             pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK))
+        Log.i(TAG, "[device-playback] phone=${r.phonePcm} heapMB=${heap shr 20} physicalMB=${totalMem shr 20} targetMB=${allocation.bufferMb} httpEnabled=${configSnapshot.enabled} httpCount=${configSnapshot.count} requestedChunkMB=${configSnapshot.chunkMb} effectiveChunkMB=${allocation.chunkBytes shr 20} backMs=${profile.backMs} startMs=${profile.startMs} rebufferMs=${profile.rebufferMs}")
         r.outputPolicy = AudioRouteP5D.OutputPolicy(r.phonePcm || effectsEnabled())
         r.routeObserver = AudioRouteObserverP5D(act, principal)
         try {
@@ -1958,7 +1959,7 @@ object NvPlayer {
                 val rede: DataSource.Factory = if (limited || !configSnapshot.enabled || allocation.chunkBytes <= 0)
                     serialHttp
                     else ParaleloDataSource.Factory(ua, props, http, medidor, token, r.parallelStats,
-                        configSnapshot.count, allocation.chunkBytes)
+                        configSnapshot.count, allocation.chunkBytes, extraPrefetch = !r.phonePcm)
                 r.cache?.fabrica(rede) { r.carga.cancelada } ?: rede
             }
             val origemPreparo = r.cache?.fabrica(serialHttp) { r.carga.cancelada } ?: serialHttp
@@ -3579,8 +3580,8 @@ object NvPlayer {
                         }) {
                         relatarAudio(minha, "P8 video no selectable renderer support=" +
                             videoGroups.take(4).joinToString(",") { it.getTrackSupport(0).toString() })
-                        if (recursosAtuais?.phonePcm == true) {
-                            // Diagnostic only: never log a stream URL, header,
+                        run {
+                            // Diagnostic only: on TV and phone; never log a stream URL, header,
                             // filename, title, track id or initialization bytes.
                             fun safeCodec(value: String?) = value?.take(96)
                                 ?.replace(Regex("[^A-Za-z0-9./_, +\\-]"), "?") ?: "unknown"
@@ -3593,7 +3594,7 @@ object NvPlayer {
                                         MediaCodecSelector.DEFAULT.getDecoderInfos(type, f.drmInitData != null, false)
                                             .take(8).joinToString(",") { safeCodec(it.name) }.ifEmpty { "none" }
                                     } catch (_: Exception) { "query_failed" }
-                                    relatarAudio(minha, "mobile rejected video mime=${safeCodec(mime)} " +
+                                    relatarAudio(minha, "rejected video mime=${safeCodec(mime)} " +
                                         "codecs=${safeCodec(f.codecs)} size=${f.width}x${f.height} fps=${f.frameRate} " +
                                         "support=${group.getTrackSupport(i)} drm=${f.drmInitData != null} " +
                                         "csdSizes=${f.initializationData.take(8).map { it.size }} " +

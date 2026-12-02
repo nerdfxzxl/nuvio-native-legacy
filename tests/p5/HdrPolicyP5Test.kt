@@ -48,7 +48,7 @@ fun main() {
         p.ordinaryDecoders(stock, mobile, { it.hardware }, { it.software }, { it in supported })
     check(candidates(true, setOf(hw1)) == stock)
     check(candidates(true, emptySet()) == stock)
-    check(candidates(false, setOf(hw1)) == listOf(hw2, hw1))
+    check(candidates(false, setOf(hw1)) == listOf(hw2, hw1, sw1, unknown, sw2))
     check(candidates(false, setOf(sw1)) == stock)
     check(p.ordinaryDecoders(emptyList<Decoder>(), true, { it.hardware }, { it.software }, { true }).isEmpty())
     check(p.canProbeVerifiedBase(true, true, false, false, true))
