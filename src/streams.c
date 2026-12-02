@@ -6005,7 +6005,7 @@ void stream_folha_atualizar(float dt, Uint32 agora) {
   }
   anim=anim_mola(anim,aberta?1:0,dt,NV_MOLA_TELA);
   buscaAnim=anim_mola(buscaAnim,(aberta && (grupo==-2 || folhaBusca[0]))?1.0f:0.0f,dt,NV_MOLA_TELA);
-  provChipOffset=anim_mola2(&provChipVel,provChipOffset,provChipTarget,dt,NV_MOLA2_SCROLL);
+  provChipOffset=anim_mola2(&provChipVel,provChipOffset,provChipTarget,dt,NV_MOLA2_SCROLL * 0.82f);
   if(!aberta) {
     if (st_dono() == ST_BUSCA) st_fechar(ST_BUSCA);
     detAberto=0; if (ptAberto) partes_cancelar(); ptAberto=0; ctxhold_cancelar(&folhaHold);
@@ -6152,7 +6152,7 @@ void stream_folha_atualizar(float dt, Uint32 agora) {
   {
 #ifdef NV_ANDROID
     if ((folhaRelogio || folhaIlha()) && !canalFolha)
-      rolagem=nv_stream_scroll_step(&velRol,rolagem,alvoRolagem(),dt,NV_MOLA2_SCROLL);
+      rolagem=nv_stream_scroll_step(&velRol,rolagem,alvoRolagem(),dt,NV_MOLA2_SCROLL * 0.82f);
     else
 #endif
       rolagem=anim_mola2(&velRol,rolagem,alvoRolagem(),dt,NV_MOLA2_SCROLL);

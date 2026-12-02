@@ -359,6 +359,28 @@ class ParaleloDataSourceTest {
         }
     }
 
+    @Test fun exactRangesWithoutETagStillUseParallel() {
+        val source = ParaleloDataSource(null, emptyMap(), novaConexao = { url ->
+            object : ConexaoFaixa(url, 24L * 1024 * 1024) {
+                override fun getHeaderField(name: String?): String? =
+                    if (name == "ETag") null else super.getHeaderField(name)
+            }
+        })
+        val executor = ParaleloDataSource::class.java.getDeclaredField("exec").apply { isAccessible = true }
+        try {
+            assertEquals(24L * 1024 * 1024, source.open(DataSpec.Builder()
+                .setUri(android.net.Uri.parse("https://example.invalid/file.mkv")).build()))
+            assertTrue(executor.get(source) != null)
+            val buf = ByteArray(64 * 1024)
+            var read = 0
+            while (read < 2 * 1024 * 1024) {
+                val n = source.read(buf, 0, buf.size)
+                assertTrue(n > 0)
+                read += n
+            }
+        } finally { source.close() }
+    }
+
     @Test fun fimDoArquivoDivideOIndiceEntreAsConexoes() {
         // Ant-Man (Shield, 16/10/2026): o Media3 abriu os 4 002 478 bytes finais
         // de um arquivo de 50 881 735 023 para ler o indice (Cues). Pela conexao

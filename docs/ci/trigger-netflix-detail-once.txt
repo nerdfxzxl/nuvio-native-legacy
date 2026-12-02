@@ -1,1 +1,1 @@
-APK after 147: hard startup resource limits, terminal stop, forward sample reserve and same-range HTTP recovery; shared detail/selector workload and diagnostics. Full validation.
+APK after 148: support exact HTTP ranges on servers omitting strong ETag; retain available validators; moderate selector and detail scroll spring. Full validation.

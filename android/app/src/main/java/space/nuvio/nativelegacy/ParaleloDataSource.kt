@@ -205,6 +205,16 @@ class ParaleloDataSource(
     private var serialSpec: DataSpec? = null
     private var serialRemaining = -1L
     private var validator: String? = null
+    private var lastModified: String? = null
+    private class RepresentationChanged : IOException("HTTP representation changed")
+
+    // A strong ETag is preferred but not mandatory for a stable progressive
+    // file. Some CDNs omit it. Require exact byte range, total, resolved URL,
+    // and every available representation validator for each parallel response.
+    private fun sameRepresentation(c: HttpURLConnection, expected: URL?): Boolean =
+        (expected == null || expected.toExternalForm() == c.url.toExternalForm()) &&
+            (validator == null || c.getHeaderField("ETag") == validator) &&
+            (lastModified == null || c.getHeaderField("Last-Modified") == lastModified)
     private var fim = 0L          // exclusivo
     private var total = C.LENGTH_UNSET.toLong()
     private var exec: ExecutorService? = null
@@ -269,6 +279,7 @@ class ParaleloDataSource(
         c.setRequestProperty("Accept-Encoding", "identity")
         if (ultimo != FULL_BODY) c.setRequestProperty("Range", if (ultimo >= 0) "bytes=$ini-$ultimo" else "bytes=$ini-")
         validator?.let { c.setRequestProperty("If-Match", it) }
+        if (validator == null) lastModified?.let { c.setRequestProperty("If-Unmodified-Since", it) }
         return c
     }
 
@@ -373,6 +384,7 @@ class ParaleloDataSource(
     private fun abrir(dataSpec: DataSpec): Long {
         fechado = false
         validator = null
+        lastModified = null
         total = -1
         pedacoAtual = pedaco
         serialRemaining = -1
@@ -417,8 +429,11 @@ class ParaleloDataSource(
         val code = c.responseCode
         total = totalDe(c)
         validator = c.getHeaderField("ETag")?.takeIf { it.length > 2 && it.first() == '"' && it.last() == '"' }
-        if (code == 200 || validator == null) serialOnly.set(true)
-        val canSplit = code == 206 && validator != null && conexoes > 1
+        lastModified = c.getHeaderField("Last-Modified")?.takeIf { it.isNotBlank() }
+        if (code == 200) serialOnly.set(true)
+        val exactRange = code == 206 && total > 0 && rangeTotal(c, pos, primeiroUltimo) == total
+        val canSplit = exactRange && conexoes > 1
+        Log.i(TAG, "[http-mode] range=$exactRange strongETag=${validator != null} lastModified=${lastModified != null} connections=$conexoes chunkMB=${pedaco shr 20}")
         // Janela que ESTA abertura pode servir: o tamanho que o ExoPlayer
         // pediu ou, na abertura progressiva comum (length UNSET), o resto do
         // arquivo — nunca o pedaco de sonda, senao nenhuma abertura comum
@@ -513,10 +528,8 @@ class ParaleloDataSource(
         }
         requireIdentityEncoding(c)
         val size = totalDe(c)
-        if ((total > 0 && size > 0 && total != size) ||
-            (validator != null && (c.getHeaderField("ETag") != validator ||
-                (urlFinal != null && urlFinal.toString() != c.url.toString()))))
-            throw IOException("HTTP representation changed")
+        if ((total > 0 && size != total) || !sameRepresentation(c, urlFinal))
+            throw RepresentationChanged()
         if (size >= 0 && pos > size) throw java.io.EOFException("Seek past HTTP body")
         serialRemaining = when {
             size >= 0 && spec.length >= 0 -> minOf(size - pos, spec.length)
@@ -613,13 +626,13 @@ class ParaleloDataSource(
                 }
                 requireIdentityEncoding(c)
                 if (rangeTotal(c, ini, ult) != total) throw UnreliableRange()
-                if (c.getHeaderField("ETag") != validator ||
-                    c.url.toExternalForm() != u.toExternalForm()) throw IOException("HTTP byte range changed")
+                if (!sameRepresentation(c, u)) throw RepresentationChanged()
                 return lerTudo(c, ult - ini + 1)
             } catch (e: IOException) {
                 ultimoErro = e
                 if (foiCancelado(e)) throw cancelado(e)
-                if (e is UnreliableRange || (e is HttpDataSource.InvalidResponseCodeException &&
+                if (e is UnreliableRange || e is RepresentationChanged ||
+                    (e is HttpDataSource.InvalidResponseCodeException &&
                     e.responseCode in 400..499)) throw e
             } finally {
                 desconectar(c)

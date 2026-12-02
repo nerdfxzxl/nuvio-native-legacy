@@ -1,0 +1,7 @@
+# Physical report after APK 148
+
+User reports startup now produces Video Playback Error and working sources still rebuffer. On the same stream NuvioTV reaches approximately 100 Mbps, Legacy less. The user asks to try slightly slower animations in detail and source selector.
+
+Compared upstream dev b1ee225: ParallelRangeDataSource accepts byte-range support and known length without a strong ETag requirement. Legacy's strong-ETag gate previously permanently forced a session to serial mode even on exact 206 responses. Allow bounded parallel mode on verified exact ranges, known total and stable resolved URL, retain strong ETag and Last-Modified checks and fail on representation mismatch. Without a server validator URL and size cannot prove immutability; this is the same general limitation of range-based retrieval without validators. Add non-ETag range regression. Preserve startup stop/data guard: error is now surfaced but root decoder/container/transport fault is not proven resolved. New HTTP mode logs reveal actual chosen connection path. No promised network speed. Lower the detail and selector scrolling spring coefficient by 18%; no frame cap or delay; this changes apparent motion, not underlying frame throughput.
+
+Remaining: compare measured network payload using equal buffer state, validate actual parallel connection count and rebuffer frequency, collect the exact startup failure diagnostic instead of raising resource limits again, compare frame cadence on same TV. No claim of physical acceptance.
