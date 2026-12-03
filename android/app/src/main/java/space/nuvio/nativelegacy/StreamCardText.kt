@@ -102,8 +102,8 @@ internal class StreamCardText(private val context: Context) {
             activeGeneration = generation
             queuedLayouts.values.forEach { it.cancel(false) }
             queuedLayouts.clear()
-            StreamCardRenderWorker.executor.purge()
             cache.evictAll()
+            StreamCardRenderWorker.executor.purge()
         }
         val key = Key(generation, index, width)
         // Consume completed futures even if the worker already populated the
@@ -120,9 +120,9 @@ internal class StreamCardText(private val context: Context) {
         // of futures for every card the viewer has ever scrolled past.
         queuedLayouts.entries.removeIf { it.value.isDone }
         try {
-            val copy = payload.copyOf()
+            // JNI creates a fresh byte array per submission. The worker owns it.
             queuedLayouts[key] = StreamCardRenderWorker.executor.submit<StreamCardParagraphs?> {
-                layout(generation, index, width, copy)
+                layout(generation, index, width, payload)
             }
         } catch (_: RejectedExecutionException) {
             // Render thread retries with payload after a short timeout.

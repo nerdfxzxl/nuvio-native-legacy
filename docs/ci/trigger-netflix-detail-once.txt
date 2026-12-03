@@ -1,1 +1,1 @@
-APK after 149: TV-specific queue depth, retain valid fallback codecs, effective settings diagnostics, explicit UI holder sizing. Full validation.
+Full TV recovery integration after APK 150. Run all preflight tests before packaging.

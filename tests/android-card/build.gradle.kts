@@ -8,6 +8,7 @@ plugins {
 val appMain = file("../../android/app/src/main")
 val prepareRenderer by tasks.registering(Sync::class) {
     from(appMain) {
+        include("java/**/ParaleloDataSource.kt", "java/**/PassivoMedidor.kt", "java/**/StartupMediaGuard.kt")
         include("java/**/StreamCardText.kt", "res/font/selector_inter.ttf", "res/values/strings.xml")
     }
     into(layout.buildDirectory.dir("renderer"))
@@ -27,6 +28,7 @@ android {
 }
 tasks.named("preBuild") { dependsOn(prepareRenderer) }
 dependencies {
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     testImplementation("junit:junit:4.13.2")

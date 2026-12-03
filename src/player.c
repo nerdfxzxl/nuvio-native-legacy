@@ -1201,6 +1201,7 @@ static void player_erro_video(int motivo) {
   if (motivo == 2) dica = "The selected video format exceeds decoder capabilities or is unsupported.";
   else if (motivo == 3) dica = "The selected stream has a DRM playback error.";
   else if (motivo == 4) dica = "The video surface could not be restored.";
+  else if (motivo == 6) dica = "Playback did not start within the startup time or download limit.";
   else if (motivo == 5) dica = "No verified compatible video output is available for this stream.";
   video_pausar(1);
   player_erro_fonte_motivo("Video Playback Error", dica);

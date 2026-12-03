@@ -359,12 +359,17 @@ class ParaleloDataSourceTest {
         }
     }
 
-    @Test fun tvPrefetchUsesOneExtraQueuedRange() {
+    @Test fun tvProbeStartsNoSpeculativeTransfersUntilConsumed() {
         val source = ParaleloDataSource(null, emptyMap(), conexoes = 2, pedaco = 1 shl 20,
             novaConexao = { url -> ConexaoFaixa(url, 12L * 1024 * 1024) }, extraPrefetch = true)
         val pending = ParaleloDataSource::class.java.getDeclaredField("pedidos").apply { isAccessible = true }
         try {
             source.open(DataSpec.Builder().setUri(android.net.Uri.parse("https://example.invalid/file.mkv")).build())
+            val probe = ByteArray(1 shl 20)
+            assertEquals(0, (pending.get(source) as Map<*, *>).size)
+            assertEquals(probe.size, source.read(probe, 0, probe.size))
+            assertEquals(1L, source.stats.requests.get())
+            assertEquals(1, source.read(probe, 0, 1))
             assertEquals(3, (pending.get(source) as Map<*, *>).size)
         } finally { source.close() }
     }

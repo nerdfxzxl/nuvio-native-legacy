@@ -16,6 +16,7 @@ internal object HdrPolicyP5 {
     const val FAIL_DRM = 3
     const val FAIL_SURFACE = 4
     const val FAIL_OUTPUT = 5
+    const val FAIL_STARTUP = 6
 
     /** Media3 1.8 PlaybackException codes; keep audio renderer errors separate. */
     fun failure(code: Int, videoRenderer: Boolean, audioRenderer: Boolean): Int {

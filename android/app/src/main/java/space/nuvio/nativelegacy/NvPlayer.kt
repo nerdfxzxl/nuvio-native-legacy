@@ -740,8 +740,12 @@ object NvPlayer {
                 allocator.totalBytesAllocated >= tetoPreparo
             val floorUs = minOf(if (parameters.rebuffering) profile.rebufferMs else profile.startMs,
                 if (parameters.rebuffering) 1500 else 1000).toLong() * 1000L
-            return parameters.bufferedDurationUs >= floorUs &&
-                (super.shouldStartPlayback(parameters) || allocator.totalBytesAllocated >= bytes)
+            // At the allocator target Media3 may stop loading below our time
+            // floor. Consume playable samples so the allocator can release them.
+            if (canStartAtBufferTarget(parameters.bufferedDurationUs, allocator.totalBytesAllocated,
+                    bytes - minOf(bytes / 8, 8 shl 20)))
+                return true
+            return parameters.bufferedDurationUs >= floorUs && super.shouldStartPlayback(parameters)
         }
     }
 
@@ -2540,7 +2544,7 @@ object NvPlayer {
                 if (guard != null) {
                     relatarAudio(minha, "startup-stop=$guard bytes=$payload forwardMs=$forwardMs state=${p.playbackState} loading=${p.isLoading} mime=${p.videoFormat?.sampleMimeType} codecs=${p.videoFormat?.codecs} decoder=$videoDecoderName selectedVideo=${tracks.any { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }} first=$quadroVisto stable=$estavelEmitido")
                     falhaVideo(minha, if (superficie?.holder?.surface?.isValid != true)
-                        HdrPolicyP5.FAIL_SURFACE else HdrPolicyP5.FAIL_DECODER, 0, geracaoNative)
+                        HdrPolicyP5.FAIL_SURFACE else HdrPolicyP5.FAIL_STARTUP, 0, geracaoNative)
                     return
                 }
                 if (!estavelEmitido && !audioOnly && now-r.lastStartupReport >= 5000L) {

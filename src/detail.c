@@ -2864,10 +2864,11 @@ static void maisDisponiveis(int d[DMAIS_N]) {
     d[DMAIS_SINOPSE] = sin && sin[0]; }
 }
 static int temMais(void) {
-  int d[DMAIS_N], i;
-  maisDisponiveis(d);
-  for (i = 0; i < DMAIS_N; i++) if (d[i]) return 1;
-  return 0;
+  // Layout only needs to know whether the menu exists. Most titles
+  // qualify immediately, without locking account state or checking streams.
+  if (temArte() || temExplorar() || temRecomendar() || temLembrar()) return 1;
+  const char *sin = sinopseDe(idx);
+  return sin && sin[0];
 }
 // Five vertical Netflix-style actions (four for movies). No obsolete
 // Sources/cloud or extra "start over" pill, and no implicit grouped controls.
@@ -5375,7 +5376,7 @@ static void heroWeb(float a, float desloc) {
     // sozinho promete um aviso que nao existe. A tela Agenda ja diz isto uma
     // vez; aqui e onde a duvida nasce.
     char leg[220];
-    int emFoco = nivel == 0 && temLembrar() && acaoEm(botao) == ACAO_LEMBRAR;
+    int emFoco = nivel == 0 && acaoEm(botao) == ACAO_LEMBRAR && temLembrar();
     int ligado = 0;
     { const CatItem *ciL = cat_item(idx);
       ligado = ciL && ciL->imdb[0] && agenda_lembrete(ciL->imdb); }

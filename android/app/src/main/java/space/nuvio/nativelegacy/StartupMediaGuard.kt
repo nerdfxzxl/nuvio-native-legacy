@@ -21,3 +21,6 @@ internal class StartupMediaGuard {
         }
     }
 }
+
+internal fun canStartAtBufferTarget(bufferedUs: Long, allocatedBytes: Int, targetBytes: Int): Boolean =
+    bufferedUs > 0 && allocatedBytes >= targetBytes

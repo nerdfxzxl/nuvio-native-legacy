@@ -490,7 +490,7 @@ class ParaleloDataSource(
             pedacoAtual = ((resto + outras - 1) / outras)
                 .coerceIn(PEDACO_CAUDA_MIN.toLong(), pedaco.toLong()).toInt()
             proximoPedido = sondaFim
-            startWorkers()
+            if (!extraPrefetch) startWorkers()
         }
         val primeiro = try { lerTudo(c, sondaFim - pos) } finally { desconectar(c) }
         if (cauda && primeiro.size.toLong() != sondaFim - pos)
@@ -499,7 +499,7 @@ class ParaleloDataSource(
         buf = primeiro
         if (!cauda) {
             proximoPedido = pos + primeiro.size
-            startWorkers()
+            if (!extraPrefetch) startWorkers()
         }
         aberto = true
         transferStarted(dataSpec)
@@ -684,6 +684,9 @@ class ParaleloDataSource(
         if (pos >= fim) return C.RESULT_END_OF_INPUT
         var b = buf
         if (b == null || pos >= bufIni + b.size) {
+            // The extractor often closes the TV probe to seek straight to
+            // container metadata. Launch speculative ranges only on demand.
+            if (extraPrefetch && exec == null) startWorkers()
             val f = pedidos.remove(pos) ?: run { encher(); pedidos.remove(pos) }
                 ?: throw IOException("pedaco $pos nao foi pedido")
             val chunkWait = (8L + pedacoAtual.toLong() / (4L shl 20)).coerceAtMost(25L)
@@ -723,7 +726,7 @@ class ParaleloDataSource(
         for (f in pedidos.values) f.cancel(true)
         pedidos.clear()
         // Interrompe connect/read antigos imediatamente ao buscar outra posicao.
-        for (c in ativas.toList()) desconectar(c)
+        for (c in ativas) desconectar(c)
         buf = null
     }
 

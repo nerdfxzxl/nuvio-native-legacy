@@ -4865,7 +4865,7 @@ static void montarBase(int automatica) {
     for (k = 0; k < n; k++) {
       i = ORD(k);
       if (!passaFiltro(i)) continue;
-      (void)grupoRes(&lista[i]);
+      if (canalFolha) stream_canal_enriquecer(&lista[i]);
       porLinha(i, &y, automatica);
     }
     alturaTotal = y + medirDicaTorrents();
@@ -6076,7 +6076,7 @@ void stream_folha_atualizar(float dt, Uint32 agora) {
   // as the user closes the selector rather than waiting for its spring.
   if (!aberta && (folhaRelogio || folhaIlha()) && !canalFolha) return;
 #endif
-  folhaGeometria();
+  // Geometry was updated above for every visible frame.
   // #205: a carta em foco que um fio de conferencia acabou de achar fora do
   // cache deixa o grupo por um lugar atras dos cached do seu grupo. Prender o
   // foco pelo indice ANTES do montar, com o Y da linha como ela esta agora —
@@ -7681,7 +7681,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       if(row<0 || row>=nOrdem || ordem[row]<0) continue;
       int i=ordem[row]; TextoAddon *t=textoAddonDa(i);
       if(t->cardHeight<=0 || t->cardWidth<=0 || !lista[i].display.length) continue;
-      for(int top=0;top<t->cardHeight && cardUploadsThisFrame<CARD_UPLOADS_PER_FRAME && cardMissesThisFrame<8;top+=CARD_TILE_H) {
+      int edge=step<0 ? (t->cardHeight-1)/CARD_TILE_H*CARD_TILE_H : 0;
+      for(int top=edge;top>=0 && top<t->cardHeight && abs(top-edge)<=CARD_TILE_H && cardUploadsThisFrame<CARD_UPLOADS_PER_FRAME && cardMissesThisFrame<8;top+=step*CARD_TILE_H) {
         int rows=t->cardHeight-top<CARD_TILE_H?t->cardHeight-top:CARD_TILE_H;
         (void)cardTile(i,t->cardWidth,top,rows,&t->cardRetryAt);
       }
