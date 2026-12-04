@@ -101,7 +101,9 @@ jobs:
           python3 native/usenet/scripts/check_prebuilts.py
       - name: Compile single-APK hybrid candidate
         working-directory: master-src
-        run: ./gradlew :app:assembleFullDebug --stacktrace
+        # Reuse task outputs only when Gradle's input fingerprints match.
+        # setup-gradle persists the local build cache across ephemeral runners.
+        run: ./gradlew :app:assembleFullDebug --build-cache --stacktrace --console=plain
       - name: Verify exact Legacy native UI packaged alongside official engine
         run: |
           set -euo pipefail
