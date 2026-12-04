@@ -19,12 +19,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Checkout exact official master
-        uses: actions/checkout@v4
-        with:
-          repository: NuvioMedia/NuvioTV
-          ref: 9ba270d600e35585226d672770c7d03aba4baeee
-          path: master-src
-          persist-credentials: false
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Upstream contains an orphan libmpv-android gitlink with no .gitmodules.
+          # The app uses the published mpv-android-lib dependency instead.
+          # Avoid checkout-action submodule housekeeping; never recurse.
+          git init master-src
+          git -C master-src remote add origin https://github.com/NuvioMedia/NuvioTV.git
+          git -C master-src -c protocol.version=2 fetch --depth=1 --no-tags --no-recurse-submodules origin 9ba270d600e35585226d672770c7d03aba4baeee
+          git -C master-src -c submodule.recurse=false checkout --detach FETCH_HEAD
+          test "$(git -C master-src rev-parse HEAD)" = 9ba270d600e35585226d672770c7d03aba4baeee
       - name: Checkout source matching APK 158
         uses: actions/checkout@v4
         with:

@@ -16,3 +16,6 @@ No custom player controls migration, metadata/resume/progress synchronization, h
 4. Only after evidence from step 3, replace the temporary external-player shim with a full structured JNI handoff supporting headers and playback results. Then migrate custom player controls without changing upstream ownership. Investigate lifecycle and memory isolation based on physical results.
 
 Build and physical acceptance pending. No merge to earlier branches. Do not claim feature parity on this first candidate.
+
+## Hybrid #1 checkout blocker
+[Run #1](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47378017855) fetched the correct official commit but actions/checkout failed with `No url found for submodule path 'libmpv-android' in .gitmodules`. Verified the official tree has an orphan gitlink and no .gitmodules; its app Gradle uses the published mpv-android-lib 0.2.2 dependency. Replace only the official checkout with nonrecursive shallow git fetch and detached checkout, verifying the exact SHA. No playback or UI source changes. Compilation was not reached; rerun pending.
