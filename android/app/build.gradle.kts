@@ -151,22 +151,7 @@ val copiaSdlJava = tasks.register<Copy>("copiaSdlJava") {
 }
 tasks.named("preBuild") { dependsOn(copiaSdlJava) }
 
-val engineManifest = File(raiz, "tools/android/player2-engine.sha256")
-val engineDir = layout.buildDirectory.dir("upstream-engine")
-val engineAars = engineManifest.readLines().map { line ->
-    engineDir.map { it.file(line.substringAfter("  ")) }
-}
-val stageEngine = tasks.register<Exec>("stageUpstreamEngine") {
-    val script = File(raiz, "tools/android/player2-engine.sh")
-    inputs.files(script, engineManifest)
-    outputs.files(engineAars)
-    commandLine("bash", script, engineDir.get().asFile)
-}
-configurations.configureEach {
-    for (module in listOf("common", "datasource", "datasource-okhttp", "exoplayer", "exoplayer-hls", "extractor")) {
-        exclude(group = "androidx.media3", module = "media3-$module")
-    }
-}
+apply(from = "../../tools/android/player2-dependencies.gradle.kts")
 
 dependencies {
     // Jetpack Compose TV selector overlay (kept above the existing SDL surface).
@@ -182,15 +167,7 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
 
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
-    implementation(files(engineAars).builtBy(stageEngine))
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.google.guava:guava:33.3.1-android")
-    implementation("androidx.annotation:annotation-experimental:1.3.1")
-    implementation("androidx.media3:media3-container:1.8.0")
-    implementation("androidx.media3:media3-database:1.8.0")
-    implementation("androidx.media3:media3-exoplayer-dash:1.8.0")
     implementation(if (ffmpegAar != null) files(ffmpegAar) else files(localDecoder).builtBy(prepareDecoder))
-    implementation("androidx.media3:media3-decoder:1.8.0")
     implementation("androidx.core:core-ktx:1.13.1")
     testImplementation("junit:junit:4.13.2")
 }

@@ -927,7 +927,7 @@ static void ajPontEdNumero(int a, int b) { (void)a; (void)b; if (ajPontEdVale())
 static void ajPontEdPasso(int d, int b) {
   (void)b;
   if (!ajPontEdVale() || OPCOES[uxOp].tipo != OP_NUMERO) return;
-  uxRodape = 0; uxPendente = limita(uxOp, uxPendente + d * OPCOES[uxOp].passo);
+  uxRodape = 0; uxPendente = ajPassoNumero(uxOp, uxPendente, d);
 }
 static void aj2RodapeEditor(GfxRect m, float colW, const AjDica *d, int n) {
   float y = m.y + m.h - 40 - 64;

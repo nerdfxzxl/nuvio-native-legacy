@@ -26,6 +26,8 @@ internal object TvBaselineHttp {
     // Reuse connections across sources. Keep standard certificate verification.
     private val client by lazy {
         OkHttpClient.Builder()
+            .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = 32 })
+            .addInterceptor(PlaybackHttpCompatibility.userAgentFallbackInterceptor)
             .dns(IPv4FirstDns())
             .socketFactory(PlaybackSocketFactory)
             .protocols(listOf(Protocol.HTTP_1_1))
@@ -38,9 +40,13 @@ internal object TvBaselineHttp {
             .build()
     }
 
+    private val headerClient by lazy { PlaybackHttpCompatibility.withHttp2On403Fallback(client) }
+    private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
     fun factory(userAgent: String?, props: Map<String, String>): OkHttpDataSource.Factory =
-        OkHttpDataSource.Factory(client).apply {
+        OkHttpDataSource.Factory(if (props.isEmpty() && userAgent == null) client else headerClient).apply {
             setDefaultRequestProperties(headers(props))
-            userAgent?.let { setUserAgent(it) }
+            setUserAgent(userAgent ?: DEFAULT_USER_AGENT)
         }
 }

@@ -55,4 +55,9 @@ static inline int nv_ram_target_mb(int saved) {
   if (saved > NV_RAM_TARGET_MAX_MB) return NV_RAM_TARGET_MAX_MB;
   return saved;
 }
+static inline int nv_ram_target_step(int mb, int direction) {
+  const int step = NV_RAM_TARGET_STEP_MB;
+  int next = direction > 0 ? (mb / step + 1) * step : ((mb + step - 1) / step - 1) * step;
+  return next < 0 ? 0 : next > NV_RAM_TARGET_MAX_MB ? NV_RAM_TARGET_MAX_MB : next;
+}
 #endif

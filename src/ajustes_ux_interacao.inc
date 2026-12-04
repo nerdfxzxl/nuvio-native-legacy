@@ -367,7 +367,7 @@ static int uxEvento(SDL_Keycode k) {
       if (k == SDLK_LEFT || k == SDLK_RIGHT) {
         if (!uxRodape) uxPendente = uxOp == AJ_FIL_LIMITE
           ? fil_limite_passo(uxPendente, k == SDLK_RIGHT ? 1 : -1)
-          : limita(uxOp, uxPendente + (k == SDLK_RIGHT ? 1 : -1) * OPCOES[uxOp].passo);
+          : ajPassoNumero(uxOp, uxPendente, k == SDLK_RIGHT ? 1 : -1);
         return 1;
       }
     }

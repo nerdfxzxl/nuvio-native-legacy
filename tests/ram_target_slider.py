@@ -20,6 +20,10 @@ int main(void) {
   assert(nv_ram_target_mb(-1)==0);
   for(int v=0;v<=NV_RAM_TARGET_MAX_MB;v+=NV_RAM_TARGET_STEP_MB)
     assert(nv_ram_target_mb(v)==v);
+  assert(nv_ram_target_step(64, 1)==65 && nv_ram_target_step(64, -1)==60);
+  assert(nv_ram_target_step(2048, -1)==2045);
+  for(int v=0;v<2045;v+=5) assert(nv_ram_target_step(v, 1)==v+5);
+  for(int v=2045;v>=5;v-=5) assert(nv_ram_target_step(v, -1)==v-5);
   return 0;
 }
 '''

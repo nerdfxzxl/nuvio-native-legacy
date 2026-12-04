@@ -287,6 +287,13 @@ jobs:
           mkdir -p "$NUVIO_ANDROID_CACHE"
           bash tools/android.sh --debug-only
 
+      - name: Verify packaged Player 2 engine and ARM decoder libraries
+        if: github.ref == 'refs/heads/feature/player-2-upstream-engine'
+        run: |
+          for apk in build/android/*-android-debug.apk; do
+            python3 tools/android/check-player2-apk.py "$apk"
+          done
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

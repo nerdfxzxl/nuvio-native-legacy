@@ -4292,6 +4292,11 @@ static int limita(int op, int v) {
   return valor[op];
 }
 
+static int ajPassoNumero(int op, int atual, int direcao) {
+  if (ajRamTargetOp(op)) return nv_ram_target_step(atual, direcao);
+  return limita(op, atual + direcao * OPCOES[op].passo);
+}
+
 // CHAVE PESSOAL DO FANART.TV. Mora em fanart.txt na pasta de dados (por
 // aparelho, como o portal IPTV), nunca no ajustes.txt nem na conta, e so
 // aparece mascarada. Quem usa e artereserva.c (fonte "fanart.tv" do destaque).
@@ -9301,7 +9306,7 @@ static int passoAdiante(int op, int dir) {
     int v = valor[op] - o->min;
     return limita(op, o->min + (dir > 0 ? v / o->passo + 1 : (v + o->passo - 1) / o->passo - 1) * o->passo);
   }
-  if (o->tipo == OP_NUMERO) return limita(op, valor[op] + dir * o->passo);
+  if (o->tipo == OP_NUMERO) return ajPassoNumero(op, valor[op], dir);
   { int n = nValores(op), v = op == AJ_SALVOS_DEST ? ajustes_fonte_biblioteca() : valor[op], k;
     // Ao girar, pula o que esta TV nao suporta (o 512 numa TV de 160 so enganaria).
     for (k = 0; k < n; k++) {

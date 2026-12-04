@@ -527,7 +527,11 @@ internal class ParallelRangeDataSource(
             resolvedUri = probeSource.uri
             onResolvedUri(resolvedUri)
             val probeTotal = parseContentRangeTotal(probeSource.responseHeaders)
-            if (probeTotal != C.LENGTH_UNSET.toLong()) {
+            if (probeSource.responseCode == 206) {
+                val expectedEnd = dataSpec.position + minOf(boundedProbeLength, probeTotal - dataSpec.position) - 1
+                if (probeTotal <= dataSpec.position || !matchesRange(probeSource, dataSpec.position, expectedEnd)) {
+                    throw IOException("HTTP response does not match the bootstrap range")
+                }
                 val remaining = (probeTotal - dataSpec.position).coerceAtLeast(0L)
                 openLength = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
                     minOf(dataSpec.length, remaining)
@@ -548,14 +552,8 @@ internal class ParallelRangeDataSource(
 
         val responseHeaders = probeSource.responseHeaders
         probeHeaders = responseHeaders
-        val acceptRangesHeader = responseHeaders.entries.firstOrNull { it.key.equals("Accept-Ranges", ignoreCase = true) }?.value
-        val contentRangeHeader = responseHeaders.entries.firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }?.value
-        val acceptsRanges = acceptRangesHeader?.any { it.contains("bytes") } == true ||
-                contentRangeHeader?.isNotEmpty() == true
-
-        if (openLength == C.LENGTH_UNSET.toLong() || !acceptsRanges) {
-
-            Log.w(TAG, "Falling back to single connection (length=${openLength}, acceptsRanges=$acceptsRanges)")
+        if (openLength == C.LENGTH_UNSET.toLong() || probeSource.responseCode != 206) {
+            Log.w(TAG, "Falling back to single connection (length=${openLength})")
             fallbackSource = probeSource
 
             totalFileLength = if (openLength != C.LENGTH_UNSET.toLong()) {
@@ -576,7 +574,6 @@ internal class ParallelRangeDataSource(
         Log.d(TAG, "Parallel mode: ${parallelConnections} connections, ${chunkSize / 1024 / 1024}MB chunks, " +
                 "file=${totalFileLength / 1024 / 1024}MB, resolved=${resolvedUri?.host}")
 
-        val firstChunkIndex = position / chunkSize
         if (openLength > 0L) {
             val bootstrapBytes = minOf(minOf(chunkSize, BOOTSTRAP_READ_BYTES), openLength).toInt()
             val diagReadStartMs = SystemClock.uptimeMillis()
@@ -1030,9 +1027,7 @@ internal class ParallelRangeDataSource(
             if (future.isCancelled || activeSession.abandoned.get()) throw IOException("Cancelled")
             Log.d(TAG, "Starting chunk download: idx=$chunkIndex, range=$start-$end")
             ds.open(spec)
-            val contentRange = ds.responseHeaders.entries
-                .firstOrNull { it.key.equals("Content-Range", true) }?.value?.firstOrNull()
-            if (ds.responseCode != 206 || !contentRange.orEmpty().startsWith("bytes $start-${end - 1}/", true)) {
+            if (!matchesRange(ds, start, end - 1)) {
                 throw IOException("HTTP range response does not match the requested chunk")
             }
 
@@ -1283,6 +1278,12 @@ internal class ParallelRangeDataSource(
         activeSession.inFlight.remove(chunkIndex, inFlight)
         buffer.byteBuffer.flip()
         return DownloadedChunk(buffer, totalRead)
+    }
+
+    private fun matchesRange(source: OkHttpDataSource, start: Long, end: Long): Boolean {
+        val header = source.responseHeaders.entries
+            .firstOrNull { it.key.equals("Content-Range", true) }?.value?.singleOrNull()
+        return source.responseCode == 206 && header.orEmpty().startsWith("bytes $start-$end/", true)
     }
 
     private fun parseContentRangeTotal(headers: Map<String, List<String>>): Long {

@@ -697,7 +697,7 @@ object NvPlayer {
     private const val PREPARO_MAX_US = 5_000_000L
     private const val PREPARO_ESPERA_MS = 30_000L
 
-    private class CargaPlayer(val minMs: Int, maxMs: Int, val bytes: Int, preparando: Boolean, val profile: RamBufferProfile, private val upstreamLoading: Boolean) :
+    private class CargaPlayer(val minMs: Int, maxMs: Int, val bytes: Int, preparando: Boolean, val profile: RamBufferProfile, val upstreamLoading: Boolean) :
         DefaultLoadControl(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
             minMs, maxMs, profile.startMs, profile.rebufferMs,
             if (upstreamLoading) bytes else bytes - minOf(bytes / 8, 8 shl 20), profile.preferTime,
@@ -764,19 +764,30 @@ object NvPlayer {
     private class ContadorHttp {
         private val lidos = AtomicLong()
         private val redeAberta = AtomicBoolean(false)
+        val activeTransfers = AtomicInteger()
+        private val firstRequestAt = AtomicLong(-1)
+        val firstByteMs = AtomicInteger(-1)
         val listener = object : TransferListener {
-            override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+            override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+                if (isNetwork) firstRequestAt.compareAndSet(-1, SystemClock.elapsedRealtime())
+            }
             override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
-                if (isNetwork && source !is ParaleloDataSource) redeAberta.set(true)
+                if (isNetwork && source !is ParaleloDataSource) {
+                    redeAberta.set(true)
+                    activeTransfers.incrementAndGet()
+                }
             }
             override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec,
                                             isNetwork: Boolean, bytesTransferred: Int) {
                 if (isNetwork && source !is ParaleloDataSource && bytesTransferred > 0) {
                     redeAberta.set(true)
+                    firstByteMs.compareAndSet(-1, (SystemClock.elapsedRealtime() - firstRequestAt.get()).toInt())
                     lidos.addAndGet(bytesTransferred.toLong())
                 }
             }
-            override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+            override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+                if (isNetwork && source !is ParaleloDataSource) activeTransfers.decrementAndGet()
+            }
         }
         fun bytes(): Long = if (redeAberta.get()) lidos.get() else -1L
         fun medir(f: DataSource.Factory): DataSource.Factory = object : DataSource.Factory {
@@ -812,7 +823,7 @@ object NvPlayer {
                     (s.length == C.LENGTH_UNSET.toLong() || lidos < s.length)) {
                     // AIO/debrid resolution already happened during preparation.
                     // Continue at the redirected media URL, with the same headers.
-                    val finalUri = atual?.uri ?: s.uri
+                    val finalUri = if (carga.upstreamLoading) s.uri else atual?.uri ?: s.uri
                     val restante = s.buildUpon().setUri(finalUri)
                         .setKey(s.key ?: s.uri.toString()).build().subrange(lidos)
                     atual?.close()
@@ -2689,8 +2700,9 @@ object NvPlayer {
             val bytesRede = if (e.usado) e.bytes.get() + serial.coerceAtLeast(0) else serial
             nativeStats(bytesRede, buf,
                 bufferAlvoMs,
-                if (e.usado) e.conexoes.get().coerceAtLeast(0) else -1,
-                e.primeiroByteMs, perdidos, quadros, e.host,
+                if (e.usado) e.conexoes.get().coerceAtLeast(0)
+                else if (serial >= 0) resources.contadorHttp.activeTransfers.get() else -1,
+                if (e.usado) e.primeiroByteMs else resources.contadorHttp.firstByteMs.get(), perdidos, quadros, e.host,
                 bufferMinMs, bufferBytes shr 20, if (p.isLoading) 1 else 0, geracaoNative)
         } catch (t: UnsatisfiedLinkError) { }
     }

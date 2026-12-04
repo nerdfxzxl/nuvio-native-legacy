@@ -9,7 +9,8 @@ val appMain = file("../../android/app/src/main")
 val prepareRenderer by tasks.registering(Sync::class) {
     from(appMain) {
         include("java/**/ParaleloDataSource.kt", "java/**/PassivoMedidor.kt", "java/**/StartupMediaGuard.kt", "java/**/TvBaselineHttp.kt",
-            "java/**/IPv4FirstDns.kt", "java/**/PlaybackSocketFactory.kt", "java/**/NoDelaySocketFactory.kt")
+            "java/**/PlaybackHttpCompatibility.kt", "java/**/IPv4FirstDns.kt", "java/**/PlaybackSocketFactory.kt", "java/**/NoDelaySocketFactory.kt")
+        include("java/**/ParallelRangeDataSource.kt", "java/**/ParallelRangeRetryAfter.kt")
         include("java/**/StreamCardText.kt", "res/font/selector_inter.ttf", "res/values/strings.xml")
     }
     into(layout.buildDirectory.dir("renderer"))
@@ -28,12 +29,13 @@ android {
     kotlinOptions.jvmTarget = "17"
 }
 tasks.named("preBuild") { dependsOn(prepareRenderer) }
+apply(from = "../../tools/android/player2-dependencies.gradle.kts")
+
 dependencies {
-    implementation("androidx.media3:media3-exoplayer:1.8.0")
-    implementation("androidx.media3:media3-datasource-okhttp:1.8.0")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
