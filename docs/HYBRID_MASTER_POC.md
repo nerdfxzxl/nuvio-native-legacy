@@ -1,0 +1,18 @@
+# NuvioTV-master feasibility candidate
+
+This is a new experiment, not a replacement of the accepted Legacy branches. The build starts from official dev 9ba270d600e35585226d672770c7d03aba4baeee and stages the real native C/SDL UI libraries/assets from successful [APK 158](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47348942243), with matching Legacy Kotlin/SDL JNI host sources. No rebuilding the C UI or copying its old player libraries into the official dependency graph. The existing Legacy Kotlin player class is retained for ABI and preview compatibility; the new bridge is selected through the existing external-player setting. The official player screen, runtime controller, load control, networking, engine AARs and settings are unmodified. Only upstream Activity navigation, package identity, updater flag, UI host resources and an additional Activity are adapted.
+
+## Scope
+
+One experimental APK, separate application ID com.nuvio.hybridpoc. Two Activities in the same process and task: real Legacy SDL browsing and official MainActivity/PlayerScreen. A one-shot in-process token passes HTTP URL and title without exposing raw playback URLs through an exported Intent. Initial setup of the official app may be necessary. In Legacy settings select the synthetic NuvioTV Hybrid (POC) player for movies and anime as appropriate, then choose an authorized HTTP stream without custom headers. The existing Legacy C external-player path refuses header-bearing streams, so they intentionally fall back to the old internal player for now. This is an explicitly limited feasibility test; do not mistake fallback for an upstream playback result. Returning via the official player's regular Back callback finishes the official Activity after upstream release, exposing the existing SDL Activity.
+
+No custom player controls migration, metadata/resume/progress synchronization, header-bearing handoff, episode handoff, direct source selection, adaptive settings translation, or Activity recreation guarantee yet. The original Legacy native Activity is not recreation-safe; test ordinary pause/return and process death separately. No automatic updates in official POC; do not use Legacy updater. Existing official IAMF native artifact is kept as-is for parity with the official master; this diagnostic APK is not certified for 16 KB-page devices and is not a production release. Native artifacts are ephemeral; rebuild the pinned Legacy source before the original artifact expires if extending this experiment.
+
+## Acceptance gates
+
+1. Build official fullDebug and verify the original UI native libraries and artwork, both Activity classes and upstream engine class. No source modifications under the official player directory or AARs.
+2. Install independently from official and Legacy; initialize official settings if needed. Open Hybrid Legacy Home launcher. Compare cold/warm catalog loading, rapid scrolling and poster loading on the same TV.
+3. Select the Hybrid player in Legacy and test a working and previously failing authorized headerless HTTP stream. Confirm the official player UI is visible. Compare startup, throughput, buffering and 4K behavior against official with identical settings. Back should return to existing Legacy detail/home state.
+4. Only after evidence from step 3, replace the temporary external-player shim with a full structured JNI handoff supporting headers and playback results. Then migrate custom player controls without changing upstream ownership. Investigate lifecycle and memory isolation based on physical results.
+
+Build and physical acceptance pending. No merge to earlier branches. Do not claim feature parity on this first candidate.

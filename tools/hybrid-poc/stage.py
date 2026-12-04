@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Stage the pinned native UI into a disposable, clean upstream checkout.
+
+The existing native UI is taken from APK 158, not reimplemented. Only a
+headerless HTTP handoff is supported in this feasibility build.
+"""
+import argparse
+import pathlib
+import re
+import shutil
+import subprocess
+import xml.etree.ElementTree as ET
+from zipfile import ZipFile
+
+UPSTREAM = "9ba270d600e35585226d672770c7d03aba4baeee"
+LEGACY = "981627974a6eae0e2a5d2782982539679d8a6846"
+ANDROID = "http://schemas.android.com/apk/res/android"
+A = "{" + ANDROID + "}"
+SENTINEL = "space.nuvio.hybrid.internal"
+NATIVE = ("libmain.so", "libSDL2.so", "libcurl.so", "libjpeg.so", "libwebp.so")
+
+def replace_once(text, old, new):
+    if text.count(old) != 1:
+        raise ValueError("Expected exactly one pinned source anchor: " + old[:100])
+    return text.replace(old, new, 1)
+
+def patch(path, transform):
+    path.write_text(transform(path.read_text(encoding="utf-8")), encoding="utf-8")
+
+def require_revision(path, revision):
+    actual = subprocess.check_output(["git", "-C", str(path), "rev-parse", "HEAD"], text=True).strip()
+    if actual != revision:
+        raise ValueError("Unexpected source revision: " + actual)
+
+def stage_resources(source, destination):
+    # Known resource types are prefixed so official resources cannot be overridden.
+    mapping = {}
+    for f in source.rglob("*"):
+        if not f.is_file():
+            continue
+        kind = f.parent.name.split("-")[0]
+        if kind == "values":
+            for e in ET.parse(f).getroot():
+                if "name" in e.attrib:
+                    mapping[(e.tag, e.get("name"))] = "hybrid_" + e.get("name")
+        else:
+            mapping[(kind, f.stem)] = "hybrid_" + f.stem
+    def references(text):
+        return re.sub(r"@([a-zA-Z_]+)/([A-Za-z0-9_.]+)",
+                      lambda m: "@" + m[1] + "/" + mapping.get((m[1], m[2]), m[2]), text)
+    for f in source.rglob("*"):
+        if not f.is_file():
+            continue
+        kind = f.parent.name.split("-")[0]
+        dst = destination / f.parent.name
+        dst.mkdir(parents=True, exist_ok=True)
+        if kind == "values":
+            root = ET.parse(f).getroot()
+            for e in root:
+                if "name" in e.attrib:
+                    e.set("name", mapping[(e.tag, e.get("name"))])
+            out = dst / ("hybrid_" + f.name)
+            out.write_text(references(ET.tostring(root, encoding="unicode")), encoding="utf-8")
+        else:
+            out = dst / (mapping[(kind, f.stem)] + f.suffix)
+            if out.exists():
+                raise ValueError("Resource collision: " + str(out))
+            if f.suffix == ".xml":
+                out.write_text(references(f.read_text(encoding="utf-8")), encoding="utf-8")
+            else:
+                shutil.copy2(f, out)
+    return mapping
+
+def stage(legacy, upstream, apk, sdl_java, bridge):
+    require_revision(legacy, LEGACY)
+    require_revision(upstream, UPSTREAM)
+    app = upstream / "app/src/main"
+    legacy_main = legacy / "android/app/src/main"
+    dst = app / "java/space/nuvio/nativelegacy"
+    if dst.exists():
+        raise ValueError("Use a clean upstream checkout")
+    shutil.copytree(legacy_main / "java/space/nuvio/nativelegacy", dst)
+    resources = stage_resources(legacy_main / "res", app / "res")
+    for f in dst.rglob("*.kt"):
+        def resource_refs(s):
+            def rewrite(m):
+                key = (m[1], m[2])
+                if key not in resources:
+                    raise ValueError("Unmapped native UI resource: " + str(key))
+                return "com.nuvio.tv.R." + m[1] + "." + resources[key]
+            return re.sub(r"(?<![\w.])R\.([a-zA-Z_]+)\.([A-Za-z0-9_]+)", rewrite, s)
+        patch(f, resource_refs)
+    sdl_dest = app / "java/org/libsdl/app"
+    shutil.copytree(sdl_java, sdl_dest)
+    patch(sdl_dest / "SDLActivity.java", lambda s: replace_once(
+        replace_once(s, 'new Thread(new SDLMain(), "SDLThread")',
+                     'new Thread(null, new SDLMain(), "SDLThread", 16L * 1024 * 1024)'),
+        "SDLActivity.mSDLThread.join();", "SDLActivity.mSDLThread.join(3000);"))
+    with ZipFile(apk) as z:
+        names = set(z.namelist())
+        for abi in ("arm64-v8a", "armeabi-v7a"):
+            for lib in NATIVE:
+                entry = f"lib/{abi}/{lib}"
+                if entry not in names:
+                    raise ValueError("Missing native UI library in original APK: " + entry)
+                out = app / "jniLibs" / abi / lib
+                if out.exists():
+                    raise ValueError("Native library collision: " + str(out))
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(z.read(entry))
+        for name in names:
+            if not name.endswith("/") and name.startswith(("assets/art/", "assets/fonts/", "assets/licencas/")):
+                rel = pathlib.PurePosixPath(name)
+                if ".." in rel.parts:
+                    raise ValueError("Invalid APK asset path")
+                out = app.joinpath(*rel.parts)
+                if out.exists():
+                    raise ValueError("Asset collision: " + str(out))
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(z.read(name))
+    # Keep the old native ABI intact. Only its existing external-player hook
+    # is redirected to the official Activity within the SAME APK.
+    def legacy_activity(s):
+        s = replace_once(s,
+            '}.distinctBy { it.first }.sortedBy { it.second.lowercase() }\n            .joinToString("\\n")',
+            '}.distinctBy { it.first }.sortedBy { it.second.lowercase() }\n'
+            '            .plus("space.nuvio.hybrid.internal" to "NuvioTV Hybrid (POC)")\n'
+            '            .joinToString("\\n")')
+        s = replace_once(s,
+            'fun abrirExterno(url: String, titulo: String, pacote: String): Boolean = try {\n'
+            '        val i = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), "video/*")',
+            'fun abrirExterno(url: String, titulo: String, pacote: String): Boolean = try {\n'
+            '        if (pacote == "space.nuvio.hybrid.internal") {\n'
+            '            com.nuvio.tv.HybridPlaybackBridge.launch(this, url, titulo)\n'
+            '        } else {\n'
+            '        val i = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), "video/*")')
+        s = replace_once(s,
+            'if (pacote.isNotEmpty()) i.setPackage(pacote)\n        startActivity(i)\n        true\n    } catch (e: Exception) { false }',
+            'if (pacote.isNotEmpty()) i.setPackage(pacote)\n        startActivity(i)\n        true\n        }\n    } catch (e: Exception) { false }')
+        return s
+    patch(dst / "NuvioActivity.kt", legacy_activity)
+    shutil.copy2(bridge, app / "java/com/nuvio/tv/HybridPlaybackBridge.kt")
+    def upstream_activity(s):
+        s = replace_once(s,
+            'private val pendingLaunchIntent = MutableStateFlow<Intent?>(null)',
+            '''private val pendingLaunchIntent = MutableStateFlow<Intent?>(null)
+    private val pendingHybridLaunch = MutableStateFlow<HybridPlaybackBridge.Request?>(null)
+    private var hybridPlaybackOwned = false
+
+    private fun captureHybridLaunch(intent: Intent?) {
+        HybridPlaybackBridge.take(intent)?.let {
+            hybridPlaybackOwned = true
+            pendingHybridLaunch.value = it
+        }
+    }
+
+    internal fun finishHybridPlayback(): Boolean {
+        if (!hybridPlaybackOwned) return false
+        finish()
+        return true
+    }''')
+        if s.count("captureDeepLinkIntent(intent)") != 2:
+            raise ValueError("Unexpected upstream Intent handlers")
+        s = s.replace("captureDeepLinkIntent(intent)", "captureHybridLaunch(intent)\n        captureDeepLinkIntent(intent)")
+        return replace_once(s,
+            'val pendingLaunch by pendingLaunchIntent.collectAsState()',
+            '''val pendingHybrid by pendingHybridLaunch.collectAsState()
+                    LaunchedEffect(navController, actualRoute, layoutChosen, needsExperienceSelection, pendingHybrid) {
+                        val request = pendingHybrid ?: return@LaunchedEffect
+                        if (actualRoute == null || !layoutChosen || needsExperienceSelection) return@LaunchedEffect
+                        pendingHybridLaunch.value = null
+                        navController.navigate(Screen.Player.createRoute(
+                            streamUrl = request.url,
+                            title = request.title.ifBlank { "Hybrid playback" }
+                        ))
+                    }
+
+                    val pendingLaunch by pendingLaunchIntent.collectAsState()''')
+    patch(app / "java/com/nuvio/tv/MainActivity.kt", upstream_activity)
+    patch(app / "java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt", lambda s: replace_once(
+        s, "onBackPress = { currentVideoId, currentSeason, currentEpisode, autoPlayEnabled, playbackCompleted ->",
+        "onBackPress = hybridBack@{ currentVideoId, currentSeason, currentEpisode, autoPlayEnabled, playbackCompleted ->\n"
+        "                    if (com.nuvio.tv.HybridPlaybackBridge.finishIfOwned(context)) return@hybridBack"))
+    # Keep all existing upstream player dependencies. New package prevents the
+    # proof of concept from overwriting either installed production application.
+    gradle = upstream / "app/build.gradle.kts"
+    def gradle_patch(s):
+        s = replace_once(s,
+            'variant.applicationId.set(if (isPlaystore) "com.nuvio.appdebug" else "com.nuviodebug.com")',
+            'variant.applicationId.set(if (isPlaystore) "com.nuvio.appdebug" else "com.nuvio.hybridpoc")')
+        s = replace_once(s, 'buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "true")',
+            'buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")')
+        return replace_once(s, 'implementation(libs.coil.compose)',
+            'implementation(libs.coil.compose)\n    implementation("io.coil-kt:coil-compose:2.7.0")')
+    patch(gradle, gradle_patch)
+    # Append a separate real SDL Activity, keeping the original official
+    # launcher available for first-time settings/setup and diagnostics.
+    legacy_manifest = ET.parse(legacy_main / "AndroidManifest.xml").getroot()
+    original = next(x for x in legacy_manifest.find("application").findall("activity")
+                    if x.get(A + "name") == ".NuvioActivity")
+    activity = ET.Element("activity", dict(original.attrib))
+    activity.set(A + "name", "space.nuvio.nativelegacy.NuvioActivity")
+    activity.set(A + "label", "Hybrid Legacy Home")
+    activity.set(A + "theme", "@style/hybrid_Tema.Nuvio")
+    activity.set(A + "banner", "@drawable/hybrid_banner")
+    activity.set(A + "icon", "@mipmap/hybrid_ic_launcher")
+    intent_filter = ET.SubElement(activity, "intent-filter")
+    ET.SubElement(intent_filter, "action", {A + "name": "android.intent.action.MAIN"})
+    for category in ("android.intent.category.LAUNCHER", "android.intent.category.LEANBACK_LAUNCHER"):
+        ET.SubElement(intent_filter, "category", {A + "name": category})
+    ET.register_namespace("android", ANDROID)
+    manifest = app / "AndroidManifest.xml"
+    patch(manifest, lambda s: replace_once(s, "</application>",
+        ET.tostring(activity, encoding="unicode") + "\n    </application>"))
+    # The upstream player source and its local engine AARs must remain pristine.
+    subprocess.run(["git", "-C", str(upstream), "diff", "--exit-code", "--",
+                    "app/src/main/java/com/nuvio/tv/ui/screens/player", "app/libs"], check=True)
+    print("Staged real Legacy UI and the official player handoff; player sources and engine AARs unchanged.")
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    for name in ("legacy", "upstream", "apk", "sdl_java", "bridge"):
+        p.add_argument(name, type=pathlib.Path)
+    a = p.parse_args()
+    stage(a.legacy, a.upstream, a.apk, a.sdl_java, a.bridge)

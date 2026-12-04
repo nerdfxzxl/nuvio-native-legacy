@@ -1,0 +1,101 @@
+name: Hybrid proof of concept (official player)
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/nuviotv-master-hybrid-poc]
+    paths:
+      - 'tools/hybrid-poc/**'
+      - '.github/workflows/hybrid-poc.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hybrid-poc-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof-of-concept:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout exact official master
+        uses: actions/checkout@v4
+        with:
+          repository: NuvioMedia/NuvioTV
+          ref: 9ba270d600e35585226d672770c7d03aba4baeee
+          path: master-src
+          persist-credentials: false
+      - name: Checkout source matching APK 158
+        uses: actions/checkout@v4
+        with:
+          ref: 981627974a6eae0e2a5d2782982539679d8a6846
+          path: legacy-src
+          persist-credentials: false
+      - name: Restore exact successful Legacy native APK
+        uses: actions/download-artifact@v4
+        with:
+          name: nuvio-native-legacy-android-debug
+          run-id: 47348942243
+          github-token: ${{ github.token }}
+          path: legacy-apk
+      - name: Stage native UI and internal playback handoff
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find legacy-apk -name '*.apk' -type f)
+          test "${#apks[@]}" = 1
+          python3 legacy-src/tools/android-apk-pages.py "${apks[0]}"
+          curl --fail --silent --show-error --location --retry 3 https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz | tar xz -C "$RUNNER_TEMP"
+          python3 -m py_compile tools/hybrid-poc/stage.py
+          python3 tools/hybrid-poc/stage.py legacy-src master-src "${apks[0]}" "$RUNNER_TEMP/SDL2-2.30.9/android-project/app/src/main/java/org/libsdl/app" tools/hybrid-poc/HybridPlaybackBridge.kt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Prepare existing optional application configuration and test signing
+        working-directory: master-src
+        env:
+          NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
+          NUVIO_SUPABASE_ANON_KEY: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
+          TV_LOGIN_WEB_BASE_URL: ${{ secrets.TV_LOGIN_WEB_BASE_URL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          {
+            printf 'NUVIO_SUPABASE_URL=%s\n' "$NUVIO_SUPABASE_URL"
+            printf 'NUVIO_SUPABASE_ANON_KEY=%s\n' "$NUVIO_SUPABASE_ANON_KEY"
+            if [[ -n "$TV_LOGIN_WEB_BASE_URL" ]]; then printf 'TV_LOGIN_WEB_BASE_URL=%s\n' "$TV_LOGIN_WEB_BASE_URL"; fi
+          } > local.properties
+          touch local.dev.properties
+          keytool -genkeypair -keystore "$RUNNER_TEMP/hybrid-debug.jks" -storepass android -alias androiddebugkey -keypass android -dname "CN=Hybrid POC" -keyalg RSA -keysize 2048 -validity 10000
+          {
+            echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/hybrid-debug.jks"
+            echo "NUVIO_RELEASE_KEY_ALIAS=androiddebugkey"
+            echo "NUVIO_RELEASE_KEY_PASSWORD=android"
+            echo "NUVIO_RELEASE_STORE_PASSWORD=android"
+          } >> "$GITHUB_ENV"
+      - name: Stage and validate upstream sidecars
+        working-directory: master-src
+        run: |
+          python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
+          python3 native/usenet/scripts/fetch_prebuilts.py
+          python3 native/usenet/scripts/check_prebuilts.py
+      - name: Compile single-APK hybrid candidate
+        working-directory: master-src
+        run: ./gradlew :app:assembleFullDebug --stacktrace
+      - name: Verify exact Legacy native UI packaged alongside official engine
+        run: |
+          python3 tools/hybrid-poc/verify.py legacy-apk master-src/app/build/outputs/apk/full/debug/app-full-universal-debug.apk
+      - name: Upload proof of concept
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuvio-hybrid-poc
+          path: master-src/app/build/outputs/apk/full/debug/app-full-universal-debug.apk
+          if-no-files-found: error
+          retention-days: 14
