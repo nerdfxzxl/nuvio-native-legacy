@@ -140,7 +140,29 @@ def stage(legacy, upstream, apk, sdl_java, bridge):
         return s
     patch(dst / "NuvioActivity.kt", legacy_activity)
     shutil.copy2(bridge, app / "java/com/nuvio/tv/HybridPlaybackBridge.kt")
+    shutil.copy2(bridge.with_name("HybridDpadGestures.kt"), app / "java/com/nuvio/tv/HybridDpadGestures.kt")
     def upstream_activity(s):
+        s = replace_once(s, '    override fun dispatchKeyEvent(event: KeyEvent): Boolean {',
+            '''    private val hybridDpad by lazy {
+        HybridDpadGestures(this) { event -> dispatchKeyEvent(event) }
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (hybridDpad.handle(event)) {
+            onUserInteraction()
+            return true
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) hybridDpad.cancel()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {''')
+        s = replace_once(s, '    override fun onPause() {\n        super.onPause()',
+            '    override fun onPause() {\n        hybridDpad.cancel()\n        super.onPause()')
         s = replace_once(s,
             'private val pendingLaunchIntent = MutableStateFlow<Intent?>(null)',
             '''private val pendingLaunchIntent = MutableStateFlow<Intent?>(null)
