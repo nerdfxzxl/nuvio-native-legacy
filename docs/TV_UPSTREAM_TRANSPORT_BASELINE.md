@@ -1,0 +1,21 @@
+# TV upstream transport baseline (diagnostic, not physical acceptance)
+
+Legacy parent 955764652ad71b3ffb4ffe5d6aed4b340ec6070e; official dev c78036174c60c16cd2dd172bd8a2d5df2401dbdf.
+APK 151 is the previous compiled baseline; see docs/TV_RECOVERY_AFTER_150.md.
+The owner reports slow startup, buffering at approximately media bitrate, failing streams, and no noticeable UI smoothness improvement. No sanitized device trace available.
+
+## Verified source differences
+- Legacy NvPlayer uses stock Media3 1.8.0, DefaultHttpDataSource and custom ParaleloDataSource with a TV-only speculative queue. Official PlayerPlaybackNetworking uses a shared OkHttp client; PlayerMediaSourceFactory uses direct or parallel OkHttp transport depending on configuration. Official app also substitutes a customized Media3 engine, so this is not full engine parity.
+- Legacy CargaPlayer overrides both shouldContinueLoading and shouldStartPlayback and reserves a soft byte target. Official BitrateAwareLoadControl delegates those decisions to Media3 and supplies a memory-derived byte target. Leave this variable unchanged for the first comparison.
+- Legacy renderer and native SDL UI differ from official Compose rendering. Prior UI hot-path fixes did not establish physical performance parity.
+
+## Experiment A
+On TV progressive HTTP only, use a pooled standard OkHttp Media3 data source, no custom parallel queue and no VOD disk cache. Existing cache is not intentionally erased. Use the same source for preparation and adoption; preserve byte counting and current startup/load control, surface lifecycle, audio/subtitle/decoder behavior and error policy. Recalculate the memory allocation without parallel overhead. Preserve phone, adaptive sources and explicit limited connection behavior. Keep TLS verification. Provider Range is filtered; Media3 owns range offsets. No secrets or URLs logged by new code.
+
+This intentionally changes the effective buffer byte budget as well as transport because the queue no longer reserves memory. It is a combined network-path isolation, not proof that OkHttp alone fixes anything. HTTP settings and cache are temporarily overridden for eligible TV playback on this recovery branch. Do not merge until device acceptance.
+
+## Tests and next gates
+Added Robolectric tests for eligibility and header handling. Existing tests retained. Recovery branch push runs normal Android debug preflight and packaging via a branch-scoped workflow change. Compile/test and build result are pending, not claimed successful.
+
+Test same authorized progressive source in APK 151, this candidate, and official NuvioTV, using same TV network/settings and cold starts; record time to first frame, first error code, actual payload throughput during active loading, forward buffer and stall duration. Test one formerly failing and one playable source. Phone smoke test must match previous behavior.
+If baseline improves, isolate cache and parallel downloader separately, then restore validated parallel throughput. If it does not, compare stock active load-control policy, then decoder/extractor/engine differences, using a separate candidate. UI performance remains outstanding; profile SDL frame times, texture uploads and main-thread work against upstream interaction behavior, not animation duration alone.

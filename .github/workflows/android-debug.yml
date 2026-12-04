@@ -7,8 +7,10 @@ on:
   push:
     branches:
       - feature/official-stream-selector
+      - recovery/tv-upstream-baseline
     paths:
       - docs/ci/trigger-netflix-detail-once.txt
+      - docs/TV_UPSTREAM_TRANSPORT_BASELINE.md
 
 permissions:
   contents: read

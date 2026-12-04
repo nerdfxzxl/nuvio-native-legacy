@@ -1890,19 +1890,22 @@ object NvPlayer {
         val targetMb = if (profile.targetMb >= 0) profile.targetMb else preset
         val (minMs, maxMs) = profile.durations(targetMb > 0)
         val configSnapshot = httpSettings
-        val memoryBudget = PlaybackMemoryBudget.device(heap, totalMem)
-        val allocation = PlaybackMemoryBudget.plan(memoryBudget, targetMb, kbps,
-            configSnapshot.enabled, configSnapshot.count, configSnapshot.chunkMb)
-        val bytes = allocation.bufferMb shl 20
-        Log.i(TAG, "[memory-budget] safe=${memoryBudget.safeMb} warning=${memoryBudget.warningMb} requested=$targetMb effective=${allocation.bufferMb} parallel=${allocation.overheadMb}")
-        val r = RecursosPlayer(CargaPlayer(minMs, maxMs, bytes, preparando, profile), maxMs,
-            if (preparando) idiomaAudio else "")
         val pm = act.packageManager
-        r.phonePcm = InterfaceMode.automaticMobile(
+        val phonePcm = InterfaceMode.automaticMobile(
             act.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK ==
                 android.content.res.Configuration.UI_MODE_TYPE_TELEVISION,
             pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEVISION),
             pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK))
+        val tvHttpBaseline = TvBaselineHttp.eligible(phonePcm, limitedNext, url)
+        val memoryBudget = PlaybackMemoryBudget.device(heap, totalMem)
+        val allocation = PlaybackMemoryBudget.plan(memoryBudget, targetMb, kbps,
+            configSnapshot.enabled && !tvHttpBaseline, configSnapshot.count, configSnapshot.chunkMb)
+        val bytes = allocation.bufferMb shl 20
+        Log.i(TAG, "[memory-budget] safe=${memoryBudget.safeMb} warning=${memoryBudget.warningMb} requested=$targetMb effective=${allocation.bufferMb} parallel=${allocation.overheadMb}")
+        val r = RecursosPlayer(CargaPlayer(minMs, maxMs, bytes, preparando, profile), maxMs,
+            if (preparando) idiomaAudio else "")
+        r.phonePcm = phonePcm
+        Log.i(TAG, "[tv-http-baseline] active=$tvHttpBaseline (direct transport, no parallel queue or disk cache)")
         Log.i(TAG, "[device-playback] phone=${r.phonePcm} heapMB=${heap shr 20} physicalMB=${totalMem shr 20} targetMB=${allocation.bufferMb} httpEnabled=${configSnapshot.enabled} httpCount=${configSnapshot.count} requestedChunkMB=${configSnapshot.chunkMb} effectiveChunkMB=${allocation.chunkBytes shr 20} backMs=${profile.backMs} startMs=${profile.startMs} rebufferMs=${profile.rebufferMs}")
         r.outputPolicy = AudioRouteP5D.OutputPolicy(r.phonePcm || effectsEnabled())
         r.routeObserver = AudioRouteObserverP5D(act, principal)
@@ -1926,11 +1929,14 @@ object NvPlayer {
             val checked = java.util.concurrent.atomic.AtomicBoolean()
             val serialHttp: DataSource.Factory = if (limited) LimitedDataSource.Factory(http, { r.carga.cancelada }) {
                 if (checked.compareAndSet(false, true)) nativeLimitedStatus() else 0
-            } else http
+            } else if (tvHttpBaseline) TvBaselineHttp.factory(ua, props) else http
             val baixa = url.lowercase()
             val adaptativo = baixa.contains(".m3u8") || baixa.contains("m3u8?") || baixa.contains(".mpd")
             // Cache off or not applicable for a VOD: whatever was kept is stale.
-            if (pedidoCache <= 0 || limited) { r.cacheEstado = CacheSessao.DESLIGADO; if (titulo.isNotEmpty()) CacheMidia.descartar("setting off") }
+            if (tvHttpBaseline) {
+                // Experimental branch: bypass, but do not erase, the existing VOD disk cache.
+                r.cacheEstado = CacheSessao.DESLIGADO
+            } else if (pedidoCache <= 0 || limited) { r.cacheEstado = CacheSessao.DESLIGADO; if (titulo.isNotEmpty()) CacheMidia.descartar("setting off") }
             else if (adaptativo || !ParaleloDataSource.serve(Uri.parse(url))) {
                 r.cacheEstado = CacheSessao.NAO_SE_APLICA
                 if (titulo.isNotEmpty()) CacheMidia.descartar("not progressive")
@@ -1960,7 +1966,7 @@ object NvPlayer {
             r.rede = { token ->
                 // Same immutable memory plan as the playback allocator. A
                 // later settings edit belongs to the next opening, not this one.
-                val rede: DataSource.Factory = if (limited || !configSnapshot.enabled || allocation.chunkBytes <= 0)
+                val rede: DataSource.Factory = if (tvHttpBaseline || limited || !configSnapshot.enabled || allocation.chunkBytes <= 0)
                     serialHttp
                     else ParaleloDataSource.Factory(ua, props, http, medidor, token, r.parallelStats,
                         configSnapshot.count, allocation.chunkBytes, extraPrefetch = !r.phonePcm)

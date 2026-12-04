@@ -165,6 +165,7 @@ dependencies {
 
     // Video (NvPlayer.kt, de outro agente): Media3 ExoPlayer.
     implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("androidx.media3:media3-datasource-okhttp:1.8.0")
     implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
     implementation("androidx.media3:media3-exoplayer-dash:1.8.0")
     implementation(if (ffmpegAar != null) files(ffmpegAar) else files(localDecoder).builtBy(prepareDecoder))
