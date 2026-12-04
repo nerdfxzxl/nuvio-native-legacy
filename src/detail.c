@@ -5267,7 +5267,15 @@ static void heroWeb(float a, float desloc) {
     float dt=lastTick?(float)(Uint32)(now-lastTick)*.001f:.016f;
     if(dt>.05f)dt=.05f;
     lastTick=now;
-    int n=nBotoes(); if(botao>=n)botao=n-1; if(botao<0)botao=0;
+    // Snapshot the visible action list once for this draw. The trailer
+    // availability lookup consults provider state; don't repeat it per chip.
+    int actions[6], n=0;
+    actions[n++]=ACAO_PRIMARIO;
+    if(ehSerie()) actions[n++]=ACAO_EPISODIOS;
+    if(temTrailer()) actions[n++]=ACAO_TRAILER;
+    actions[n++]=ACAO_ASSISTIDO;
+    if(temMais()) actions[n++]=ACAO_MAIS;
+    if(botao>=n)botao=n-1; if(botao<0)botao=0;
     if(previousTitle!=idx) {
       scroll=velocity=0; memset(focusSpring,0,sizeof focusSpring);
       previousTitle=idx;
@@ -5279,7 +5287,7 @@ static void heroWeb(float a, float desloc) {
     for(int i=0;i<n;i++) {
       float y=yTop+(float)i*step-scroll;
       if(y+rowH<yTop-8||y>yTop+totalH+8)continue;
-      int action=acaoEm(i),focused=nivel==0&&!focoAmigos&&botao==i;
+      int action=actions[i],focused=nivel==0&&!focoAmigos&&botao==i;
       focusSpring[i]=anim_mola(focusSpring[i],focused?1:0,dt,NV_MOLA_FOCO);
       float k=anim_clamp(focusSpring[i],0,1);
       const char *label=NULL,*ico="aj_play";
@@ -5287,8 +5295,9 @@ static void heroWeb(float a, float desloc) {
       else if(action==ACAO_EPISODIOS){label="Episodes";ico=NULL;}
       else if(action==ACAO_TRAILER){label="Watch trailer";ico="aj_clapperboard";}
       else if(action==ACAO_ASSISTIDO) {
-        label=cat_visto(ci)?"Mark as unwatched":"Mark as watched";
-        ico=cat_visto(ci)?"aj_circle-check":"aj_check";
+        int watched=cat_visto(ci);
+        label=watched?"Mark as unwatched":"Mark as watched";
+        ico=watched?"aj_circle-check":"aj_check";
       } else if(action==ACAO_MAIS){label="More";ico="aj_ellipsis";}
       if(!label)continue;
       float chipWidth=(float)txt_largura(TXT_DET_BOTAO,label)+91.0f;
@@ -5304,10 +5313,11 @@ static void heroWeb(float a, float desloc) {
                          iconInk,iconInk,iconInk,a);
       }
       else gfx_icone((GfxRect){row.x+19,row.y+17,28,28},ico,ink,ink,ink,a);
-      TxtLinha line=txt_linha_corta(TXT_DET_BOTAO,label,
-                     (int)(ink*255),(int)(ink*255),(int)(ink*255),
+      // Cache one white glyph texture per label. Tint it in the renderer
+      // instead of rasterizing a different RGB cache key at every spring step.
+      TxtLinha line=txt_linha_corta(TXT_DET_BOTAO,label,255,255,255,
                      255,chipWidth-75.0f);
-      txt_desenhar_alpha(line,row.x+60,row.y+(row.h-line.h)*.5f,a);
+      txt_desenhar_tom(line,row.x+60,row.y+(row.h-line.h)*.5f,ink,ink,ink,a);
       if (action == ACAO_PRIMARIO && retomando) {
         // Clip the original pill's rounded silhouette to its bottom band.
         const float band = row.h * .13f;

@@ -35,3 +35,9 @@ assert "ajRamEstimate(uxOp==AJ_BUF_LOW_RAM" in (root/"src/ajustes_ux_ilha.inc").
 s=(root/"src/streams.c").read_text()
 assert s.index("cardPinVisible(k,t->cardWidth") < s.index("drawCardText(i,t->cardWidth")
 print("RAM target migration, slider/profile plumbing and viewport tile pinning contracts PASS")
+
+detail=(root/"src/detail.c").read_text()
+assert "int action=actions[i],focused=" in detail
+assert "txt_linha_corta(TXT_DET_BOTAO,label,255,255,255," in detail
+assert "txt_desenhar_tom(line,row.x+60,row.y+(row.h-line.h)*.5f,ink,ink,ink,a)" in detail
+print("Detail action snapshot and animated glyph tint contracts PASS")
