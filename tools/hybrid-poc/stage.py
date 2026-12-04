@@ -190,17 +190,19 @@ def stage(legacy, upstream, apk, sdl_java, bridge):
             'variant.applicationId.set(if (isPlaystore) "com.nuvio.appdebug" else "com.nuvio.hybridpoc")')
         s = replace_once(s, 'buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "true")',
             'buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")')
+        s = replace_once(s, 'include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")',
+            'include("armeabi-v7a", "arm64-v8a")')
         return replace_once(s, 'implementation(libs.coil.compose)',
             'implementation(libs.coil.compose)\n    implementation("io.coil-kt:coil-compose:2.7.0")')
     patch(gradle, gradle_patch)
-    # Append a separate real SDL Activity, keeping the original official
-    # launcher available for first-time settings/setup and diagnostics.
+    # Expose exactly one launcher on TVs that group Activities by package.
+    # The official Activity remains available through the internal handoff.
     legacy_manifest = ET.parse(legacy_main / "AndroidManifest.xml").getroot()
     original = next(x for x in legacy_manifest.find("application").findall("activity")
                     if x.get(A + "name") == ".NuvioActivity")
     activity = ET.Element("activity", dict(original.attrib))
     activity.set(A + "name", "space.nuvio.nativelegacy.NuvioActivity")
-    activity.set(A + "label", "Hybrid Legacy Home")
+    activity.set(A + "label", "Nuvio Hybrid")
     activity.set(A + "theme", "@style/hybrid_Tema.Nuvio")
     activity.set(A + "banner", "@drawable/hybrid_banner")
     activity.set(A + "icon", "@mipmap/hybrid_ic_launcher")
@@ -210,8 +212,25 @@ def stage(legacy, upstream, apk, sdl_java, bridge):
         ET.SubElement(intent_filter, "category", {A + "name": category})
     ET.register_namespace("android", ANDROID)
     manifest = app / "AndroidManifest.xml"
-    patch(manifest, lambda s: replace_once(s, "</application>",
-        ET.tostring(activity, encoding="unicode") + "\n    </application>"))
+    def hybrid_manifest(s):
+        ET.register_namespace("tools", "http://schemas.android.com/tools")
+        root = ET.fromstring(s)
+        application = root.find("application")
+        application.set(A + "label", "Nuvio Hybrid")
+        application.set(A + "icon", "@mipmap/hybrid_ic_launcher")
+        application.set(A + "banner", "@drawable/hybrid_banner")
+        launcher_categories = {
+            "android.intent.category.LAUNCHER", "android.intent.category.LEANBACK_LAUNCHER"
+        }
+        for component in application:
+            if component.tag not in ("activity", "activity-alias"):
+                continue
+            for filt in list(component.findall("intent-filter")):
+                if any(c.get(A + "name") in launcher_categories for c in filt.findall("category")):
+                    component.remove(filt)
+        application.append(activity)
+        return ET.tostring(root, encoding="unicode")
+    patch(manifest, hybrid_manifest)
     # The upstream player source and its local engine AARs must remain pristine.
     subprocess.run(["git", "-C", str(upstream), "diff", "--exit-code", "--",
                     "app/src/main/java/com/nuvio/tv/ui/screens/player", "app/libs"], check=True)

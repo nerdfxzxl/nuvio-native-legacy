@@ -69,6 +69,7 @@ jobs:
           NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
           NUVIO_SUPABASE_ANON_KEY: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
           TV_LOGIN_WEB_BASE_URL: ${{ secrets.TV_LOGIN_WEB_BASE_URL }}
+          NUVIO_DEBUG_KEYSTORE_BASE64: ${{ secrets.NUVIO_DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           umask 077
@@ -78,10 +79,17 @@ jobs:
             if [[ -n "$TV_LOGIN_WEB_BASE_URL" ]]; then printf 'TV_LOGIN_WEB_BASE_URL=%s\n' "$TV_LOGIN_WEB_BASE_URL"; fi
           } > local.properties
           touch local.dev.properties
-          keytool -genkeypair -keystore "$RUNNER_TEMP/hybrid-debug.jks" -storepass android -alias androiddebugkey -keypass android -dname "CN=Hybrid POC" -keyalg RSA -keysize 2048 -validity 10000
+          if [[ -n "$NUVIO_DEBUG_KEYSTORE_BASE64" ]]; then
+            printf '%s' "$NUVIO_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/hybrid-debug.jks"
+            alias=nuvio-debug
+            keytool -list -keystore "$RUNNER_TEMP/hybrid-debug.jks" -storepass android -alias "$alias" >/dev/null
+          else
+            keytool -genkeypair -keystore "$RUNNER_TEMP/hybrid-debug.jks" -storepass android -alias androiddebugkey -keypass android -dname "CN=Hybrid POC" -keyalg RSA -keysize 2048 -validity 10000
+            alias=androiddebugkey
+          fi
           {
             echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/hybrid-debug.jks"
-            echo "NUVIO_RELEASE_KEY_ALIAS=androiddebugkey"
+            echo "NUVIO_RELEASE_KEY_ALIAS=$alias"
             echo "NUVIO_RELEASE_KEY_PASSWORD=android"
             echo "NUVIO_RELEASE_STORE_PASSWORD=android"
           } >> "$GITHUB_ENV"
@@ -96,7 +104,15 @@ jobs:
         run: ./gradlew :app:assembleFullDebug --stacktrace
       - name: Verify exact Legacy native UI packaged alongside official engine
         run: |
-          python3 tools/hybrid-poc/verify.py legacy-apk master-src/app/build/outputs/apk/full/debug/app-full-universal-debug.apk
+          set -euo pipefail
+          apk=master-src/app/build/outputs/apk/full/debug/app-full-universal-debug.apk
+          analyzer="$(command -v apkanalyzer || true)"
+          if [[ -z "$analyzer" ]]; then
+            analyzer="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
+          fi
+          test -x "$analyzer"
+          "$analyzer" manifest print "$apk" > "$RUNNER_TEMP/hybrid-manifest.xml"
+          python3 tools/hybrid-poc/verify.py legacy-apk "$apk" "$RUNNER_TEMP/hybrid-manifest.xml"
       - name: Upload proof of concept
         uses: actions/upload-artifact@v4
         with:
