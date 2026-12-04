@@ -192,6 +192,14 @@ def stage(legacy, upstream, apk, sdl_java, bridge):
             'buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")')
         s = replace_once(s, 'include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")',
             'include("armeabi-v7a", "arm64-v8a")')
+        # ABI split selection does not filter the universal APK's merged JNI payload.
+        # Filter packaging itself, and prevent AGP from re-stripping the already
+        # packaged Legacy binaries: the verifier requires their exact bytes.
+        s = replace_once(s, 'keepDebugSymbols += "**/libnuvio_usenet.so"',
+            'keepDebugSymbols += "**/libnuvio_usenet.so"\n'
+            '            excludes += listOf("lib/x86/**", "lib/x86_64/**")\n'
+            '            keepDebugSymbols += listOf('
+            + ", ".join('"**/' + lib + '"' for lib in NATIVE) + ')')
         return replace_once(s, 'implementation(libs.coil.compose)',
             'implementation(libs.coil.compose)\n    implementation("io.coil-kt:coil-compose:2.7.0")')
     patch(gradle, gradle_patch)
