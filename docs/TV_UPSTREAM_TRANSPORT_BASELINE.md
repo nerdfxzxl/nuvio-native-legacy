@@ -22,3 +22,10 @@ If baseline improves, isolate cache and parallel downloader separately, then res
 
 ## APK 152 CI failure and correction
 Run [152](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47296552694) passed native C/artwork preflight and compiled the Kotlin test module. The test runtime classpath failed before executing tests: Maven Central HTTP 429 downloading org.robolectric:nativeruntime-dist-compat:1.0.16. Full APK packaging was skipped. The existing Robolectric JVM resolver mirror setting does not affect Gradle artifact resolution. Route only the affected module through the same Google-hosted Maven Central mirror using Gradle exclusiveContent; keep its version, all tests and all playback source unchanged. Retry the full gated build on the recovery branch.
+
+## User physical report after APK 153
+Previously working streams are restored; originally failing sources still fail. Reported average throughput ~20 Mbps; buffer behavior remains unsatisfactory. User explicitly deferred playback fixes. No player engine, HTTP transport, load policy or decoder changes in this checkpoint. No physical logs supplied. Retain this state for subsequent diagnosis.
+
+## Non-playback UI checkpoint
+Android RAM target now uses the existing numeric editor for both profiles: Automatic or 32–2048 MB in 32 MB increments. Old 0/1/2/3 preferences migrate to 0/64/128/256 MB. Exact requested MB travels through the existing buffer profile JNI; the existing device-safe allocation clamp is unchanged. Live configured-memory estimate uses pending values and the existing memory estimator. The estimate is for configured HTTP settings, not a measurement of real RAM; this branch still bypasses parallel HTTP and disk cache for eligible TV VOD. Non-Android retains presets.
+Selector rendering now pins already-resident visible text tiles before any card uploads, preventing a newly exposed card from evicting later visible tiles in the same frame. No UI behavior or playback source selection changes. Added migration/source tests to full Android preflight. Detail page performance and measured 60 FPS remain open; no unmeasured claim of success. Build verification pending.

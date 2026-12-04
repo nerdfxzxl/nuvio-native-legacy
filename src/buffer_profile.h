@@ -45,4 +45,14 @@ static inline int nv_buffer_low(int averageBps, int thresholdMbps) {
   return averageBps > 0 && thresholdMbps > 0 &&
          (long long)averageBps < (long long)thresholdMbps * 1000000;
 }
+/* Android RAM target setting: old on-disk indices 1/2/3 become MB.
+   New slider values are multiples of 32, so old and new values never collide. */
+#define NV_RAM_TARGET_MAX_MB 2048
+#define NV_RAM_TARGET_STEP_MB 32
+static inline int nv_ram_target_mb(int saved) {
+  if (saved >= 1 && saved <= 3) return 32 << saved;
+  if (saved < NV_RAM_TARGET_STEP_MB) return 0;
+  if (saved > NV_RAM_TARGET_MAX_MB) return NV_RAM_TARGET_MAX_MB;
+  return saved / NV_RAM_TARGET_STEP_MB * NV_RAM_TARGET_STEP_MB;
+}
 #endif

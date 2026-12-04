@@ -900,7 +900,9 @@ static const char *V_ABAS_ESTILO[] = { "Chips", "Menu suspenso", "Barra central"
 // #338: indice -> MiB em cacheboost_buffer_mb (0 = o de sempre).
 // Os apps instalados vem depois destes tres (ppNome).
 static const char *V_PLAYER_EXTERNO[] = { "Interno", "Externo", "Perguntar sempre" };
+#ifndef NV_ANDROID
 static const char *V_BUFFER[] = { "Automático", "64 MB", "128 MB", "256 MB" };
+#endif
 // #338: o indice menos 1 e o tamanho de estatvivoui.h (0 = lembrar o ultimo).
 static const char *V_ESTAT_TAMANHO[] = { "Lembrar o último", "Completo", "Compacto", "Mínimo" };
 // 0 = Direita (como as outras laterais do player), 1 = Esquerda.
@@ -1759,7 +1761,11 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Brilho da interface em HDR", V_HDR_UI, 2),   // local: hdrUiLocal (#205)
   ESC("Tela de abertura do vídeo", V_TELA_ABERTURA, 2),   // local: telaAberturaLocal (#205)
   NUM("Mínimo para entrar no Continuar", 1, 20, 1, "%"),   // local: cwMinimoLocal
+#ifdef NV_ANDROID
+  NUM("RAM target", 0, NV_RAM_TARGET_MAX_MB, NV_RAM_TARGET_STEP_MB, " MB"),
+#else
   ESC("Tamanho do buffer", V_BUFFER, 4),                 // local: bufferPlayerLocal
+#endif
   ESC("Pular a abertura automaticamente", V_LIGA, 2),   // local: pularAberturaLocal
   ESC("Pular o resumo automaticamente", V_LIGA, 2),   // local: pularResumoLocal
   ESC("Tocar o próximo episódio automaticamente", V_LIGA, 2),   // local: proximoAutoLocal
@@ -1926,7 +1932,11 @@ static const Opcao OPCOES[AJ_N] = {
   NUM("Back buffer", 0, 120, 5, " s"),
   ESC("Keep back to keyframe", V_LIGA, 2),
   ESC("Prefer time threshold", V_LIGA, 2),
+#ifdef NV_ANDROID
+  NUM("RAM target", 0, NV_RAM_TARGET_MAX_MB, NV_RAM_TARGET_STEP_MB, " MB"),
+#else
   ESC("RAM target", V_BUFFER, 4),
+#endif
   ESC("Parallel HTTP downloads", V_LIGA, 2),
   NUM("HTTP connections", 2, 6, 1, NULL),
 #ifdef NV_ANDROID
@@ -3419,15 +3429,21 @@ void ajustes_buffer_profile(int averageBps, int out[8]) {
   // -1 inherits the existing free-RAM-checked All Streams target.
 #ifdef NV_ANDROID
   // The shared Android allocation policy owns the final device-safe clamp.
-  int preset=valor[low?AJ_BUF_LOW_RAM:AJ_BUFFER];
-  out[7]=preset>=1&&preset<=3?32<<preset:0;
+  out[7]=nv_ram_target_mb(valor[low?AJ_BUF_LOW_RAM:AJ_BUFFER]);
 #else
   out[7] = low ? cacheboost_buffer_mb(valor[AJ_BUF_LOW_RAM], memlog_livre_mb()) : -1;
 #endif
 }
 int ajustes_buffer_preset(void) {
   int v = valor[AJ_BUFFER];
+#ifdef NV_ANDROID
+  // The Android profile snapshot above carries the exact MB request.
+  // Keep the old preset ABI for legacy callers, without changing other platforms.
+  v = nv_ram_target_mb(v);
+  return v == 64 ? 1 : v == 128 ? 2 : v == 256 ? 3 : 0;
+#else
   return v >= 0 && v < 4 ? v : 0;
+#endif
 }
 int ajustes_fonte_idioma_audio(void) { return valor[AJ_FONTE_IDIOMA_AUDIO] == 0; }
 int ajustes_cache_seek_mb(void) {
@@ -4261,8 +4277,16 @@ static const char *const *literaisDe(int op) {
   }
 }
 
+static int ajRamTargetOp(int op) {
+#ifdef NV_ANDROID
+  return op == AJ_BUFFER || op == AJ_BUF_LOW_RAM;
+#else
+  (void)op; return 0;
+#endif
+}
 static int limita(int op, int v) {
   const Opcao *o = &OPCOES[op];
+  if (ajRamTargetOp(op)) return nv_ram_target_mb(v);
   if (o->tipo == OP_ESCOLHA) return (v >= 0 && v < nValores(op)) ? v : valor[op];
   if (o->tipo == OP_NUMERO)  return v < o->min ? o->min : (v > o->max ? o->max : v);
   return valor[op];
@@ -8395,7 +8419,13 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_ESTAT_LADO: return "O lado do player onde as Estatísticas ao vivo ficam, com a mesma margem das listas de Áudio e Legendas. Direita é o padrão. Com o painel aberto, Esquerda/Direita trocam o lado. Vale só nesta TV.";
     case AJ_PLAYER_EXTERNO: return "Escolha onde o vídeo toca: neste app, em um player instalado (VLC, MX Player...) ou perguntando a cada vez. O player externo não sincroniza o progresso.";
     case AJ_PLAYER_ANIME: return "Player só para anime (kitsu, MAL, AniList, ou animação japonesa). Igual ao Player usa a escolha acima. O player externo não sincroniza o progresso.";
-    case AJ_BUFFER: return "Quanto vídeo o app guarda à frente. Automático é o de sempre; 64, 128 ou 256 MB ajudam arquivos 4K pesados e caem sozinhos se faltar memória na TV. No webOS vale para a conversão de DTS e Dolby Vision. Vale a partir do próximo vídeo.";
+    case AJ_BUFFER:
+    case AJ_BUF_LOW_RAM:
+#ifdef NV_ANDROID
+      return "Requested RAM buffer target for the next playback. Automatic uses the device memory budget. The player still clamps the request to its safe allocation.";
+#else
+      return "Quanto vídeo o app guarda à frente. Automático é o de sempre; 64, 128 ou 256 MB ajudam arquivos 4K pesados e caem sozinhos se faltar memória na TV. No webOS vale para a conversão de DTS e Dolby Vision. Vale a partir do próximo vídeo.";
+#endif
     case AJ_FONTE_IDIOMA_AUDIO: return "Na escolha automática, fontes com o seu Idioma do áudio ou áudio duplo passam na frente na mesma resolução. Não é filtro: sem elas, a melhor das outras toca.";
     case AJ_CACHE_SEEK: return "Guarda trechos do vídeo atual. Automático reserva espaço livre, até 1 GB. Reutilizar trechos em outra reprodução exige identidade e integridade verificadas.";
     case AJ_ANIM: return "Use Reduzidas para movimentos mais discretos ao navegar pela interface.";
@@ -10666,6 +10696,7 @@ static const char *textoValor(int op) {
     return buf;
   }
   if (o->tipo == OP_NUMERO) {
+    if (ajRamTargetOp(op) && !valor[op]) return i18n("Automático");
     snprintf(buf, sizeof buf, "%d%s", valor[op], o->sufixo ? o->sufixo : "");
     return buf;
   }

@@ -1398,18 +1398,17 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
 // 2.0.2: sem a contagem a direita (so a nota de um ROTS, "para quem faz o app").
 #ifdef NV_ANDROID
 static int ajRamSetting(int op) {
-  return ajEditandoLinha(op)?uxPendente:valor[op];
+  return uxEditor==1 && uxOp==op && !uxRestaurar && !uxAvisoRisco ? uxPendente : valor[op];
 }
 static void ajRamEstimate(int low,float x,float y,float w,float h,float a,int right) {
   int64_t mem[NV_UI_METRIC_N]; int requested=0,limit=0;
-  int preset=ajRamSetting(low?AJ_BUF_LOW_RAM:AJ_BUFFER);
-  int mb=preset>=1&&preset<=3?32<<preset:0;
+  int mb=nv_ram_target_mb(ajRamSetting(low?AJ_BUF_LOW_RAM:AJ_BUFFER));
   int status=nv_ui_memory(mem)?nv_ui_buffer_estimate(mem[4],mem[5],mb,
     ajRamSetting(AJ_HTTP_PARALLEL)==0,ajRamSetting(AJ_HTTP_COUNT),
     ajRamSetting(AJ_HTTP_CHUNK),&requested,&limit):0;
   char note[112];
-  if(status) snprintf(note,sizeof note,"Estimated RAM: %s%d / %d MB",mb?"":"≤ ",requested,limit);
-  else snprintf(note,sizeof note,"Estimated RAM: unavailable");
+  if(status) snprintf(note,sizeof note,"Estimated RAM (configured): %s%d / %d MB",mb?"":"≤ ",requested,limit);
+  else snprintf(note,sizeof note,"Estimated RAM: unavailable" );
   int cr=status<0?244:status==2?255:status>0?78:170,
       cg=status<0?67:status==2?152:status>0?211:170,
       cb=status<0?54:status==2?0:status>0?124:170;

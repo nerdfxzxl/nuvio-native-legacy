@@ -7281,6 +7281,22 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       txt_desenhar_alpha(l,tr-l.w,y+12,anim); }
     gfx_cor((GfxRect){lx,y+FOLHA_SEC_H-14,rw,1},0,1,1,1,.08f*anim);
   }
+#ifdef NV_ANDROID
+  // Protect the resident text of later visible cards before earlier misses
+  // can overwrite their LRU slots. This does no JNI work or GPU uploads.
+  if ((folhaRelogio || folhaIlha()) && !canalFolha) {
+    for (int row=primeiraVisivel(rolagem-8);row<nf;row++) {
+      float y=FOLHA_TOPO+linhaTopo(row)-rolagem;
+      if (y>folhaBase) break;
+      int k=ordem[row];
+      if (k<0 || !lista[k].display.length) continue;
+      TextoAddon *t=textoAddonDa(k);
+      if (t->cardHeight<=0) continue;
+      float provH=linhaCabProv && linhaCabProv[row]?FOLHA_PROV_H:0.0f;
+      cardPinVisible(k,t->cardWidth,y+provH+FOLHA_TXT+FOLHA_SELO_NUVIO_H+8.0f);
+    }
+  }
+#endif
   for(int row=primeiraVisivel(rolagem-8);row<nf;row++) {
     float y=FOLHA_TOPO+linhaTopo(row)-rolagem, h=linhaAltura(row), cy, colW, txtW;
     if (y>folhaBase) break;

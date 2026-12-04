@@ -1012,13 +1012,14 @@ static void aj2EditorNumero(GfxRect m) {
   // Android: sem faixa vigiada no trilho (a folha de memoria virou dica).
   int risco = uxOp == AJ_FIL_LIMITE && fil_limite_pede_aviso(FIL_LIMITE_MIN, FIL_LIMITE_MAX) ? FIL_LIMITE_SEGURO : -1;
   int ilimitado = uxOp == AJ_FIL_LIMITE && fil_limite_ilimitado(uxPendente);
+  int autoRam = ajRamTargetOp(uxOp) && !uxPendente;
   ajustes_acento(&ar, &ag, &ab);
   y = aj2CabecalhoEditor(m);
   if (m.w - 104 - pw - 56 < 560) pw = 0;
   lx = m.x + 52; lw = pw > 0 ? m.w - 104 - pw - 56 : m.w - 104;
   snprintf(v, sizeof v, "%d", uxPendente);
   uxValorTexto(uxOp, uxOriginal, salvo, sizeof salvo);
-  if (ilimitado) uni[0] = 0;
+  if (ilimitado || autoRam) uni[0] = 0;
   else if (uxOp == AJ_FIL_LIMITE) snprintf(uni, sizeof uni, "%s", i18n("fileiras"));
   else snprintf(uni, sizeof uni, "%s", o->sufixo ? o->sufixo + (o->sufixo[0] == ' ') : "");
   { GfxRect r = { lx, y, lw, 34 + 150 + 40 + 10 + 14 + 40 + 34 };
@@ -1028,7 +1029,8 @@ static void aj2EditorNumero(GfxRect m) {
     char sv[96];
     if (uxOp == AJ_HERO_TRAILER_ESPERA) snprintf(v, sizeof v, "%d,%d", uxPendente / 10, uxPendente % 10);
     // "Ilimitado" nao cabe no corpo de 150 dos numeros: vai no titulo de 36.
-    big = ilimitado ? ajTxt(TXT_V2_36B, i18n("Ilimitado")) : ajTxt(ajRetrato() ? TXT_V2_TIT : TXT_V2_NUM150, v);
+    big = autoRam ? ajTxt(TXT_V2_36B, i18n("Automático")) :
+      ilimitado ? ajTxt(TXT_V2_36B, i18n("Ilimitado")) : ajTxt(ajRetrato() ? TXT_V2_TIT : TXT_V2_NUM150, v);
     if (ajVid()) gfx_cor(r, 30.0f / r.h, 1, 1, 1, uxRodape ? 0.0f : 0.12f);
     else ajFocoLinha(r, 30, uxRodape ? 0 : 1, 1);
     txt_desenhar(big, tx - 4, cy - big.h * 0.5f);
@@ -1063,11 +1065,13 @@ static void aj2EditorNumero(GfxRect m) {
     if (fp >= 0) gfx_cor((GfxRect){ tx + tw * fp - 1.5f, ty - 11, 3, 32 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.6f);
     { char t[64]; TxtLinha l;
       float lc = ty + 10 + 14 + 13.5f;
-      snprintf(t, sizeof t, "%d", o->min); l = ajTxt(TXT_V2_24, t); txt_desenhar_alpha(l, tx, lc - l.h * 0.5f, 0.5f);
+      if (ajRamTargetOp(uxOp)) snprintf(t, sizeof t, "%s", i18n("Automático"));
+      else snprintf(t, sizeof t, "%d", o->min);
+      l = ajTxt(TXT_V2_24, t); txt_desenhar_alpha(l, tx, lc - l.h * 0.5f, 0.5f);
       if (uxOp == AJ_FIL_LIMITE && fil_limite_ilimitado(o->max)) snprintf(t, sizeof t, "%s", i18n("Ilimitado"));
       else snprintf(t, sizeof t, "%d", o->max);
       l = ajTxt(TXT_V2_24, t); txt_desenhar_alpha(l, tx + tw - l.w, lc - l.h * 0.5f, 0.5f);
-      if (fp >= 0) {
+      if (fp >= 0 && !ajRamTargetOp(uxOp)) {
         char pv[64];
         uxValorTexto(uxOp, ajPadraoVisual(uxOp), pv, sizeof pv);
         snprintf(t, sizeof t, i18n("padrão %s"), pv); l = ajTxt(TXT_V2_24, t);
@@ -1078,6 +1082,12 @@ static void aj2EditorNumero(GfxRect m) {
         l = txt_linha(TXT_G23B, t, 232, 184, 74, 255);
         txt_desenhar(l, tx + tw * fr - l.w * 0.5f, lc - l.h * 0.5f);
       } }
+#ifdef NV_ANDROID
+    // Reserve the top padding inside the numeric editor for a live estimate;
+    // the pending slider value is used, before Confirm writes preferences.
+    if (ajRamTargetOp(uxOp))
+      ajRamEstimate(uxOp==AJ_BUF_LOW_RAM,r.x+40,r.y+2,r.w-80,30,1,0);
+#endif
     y += r.h; }
   if (uxOp == AJ_FIL_LIMITE) {
     char t[400];

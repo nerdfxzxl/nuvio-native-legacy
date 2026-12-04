@@ -66,6 +66,17 @@ static int cardMeasure(int index, int width, int sendPayload) {
   return height;
 }
 
+// Pin resident tiles that will be visible anywhere in this frame, before
+// earlier cards can evict them. Only tiles intersecting the viewport count.
+static void cardPinVisible(int index, int width, float y) {
+  for (int k=0;k<CARD_TILE_COUNT;k++) {
+    CardTile *t=&cardTiles[k];
+    if (t->texture && t->generation==listaGeracao && t->index==index &&
+        t->width==width && y+t->top+t->rows>FOLHA_TOPO-8.0f &&
+        y+t->top<folhaBase)
+      t->used=++cardTileUse;
+  }
+}
 static GLuint cardTile(int index, int width, int top, int rows, Uint32 *retryAt) {
   CardTile *slot = NULL;
   for (int i = 0; i < CARD_TILE_COUNT; ++i) {

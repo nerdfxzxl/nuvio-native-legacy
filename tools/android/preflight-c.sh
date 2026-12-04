@@ -82,5 +82,6 @@ if [[ "${NUVIO_UI_FAST:-0}" != "1" ]]; then
   python3 tests/detail_netflix.py
   python3 tests/native_home_refinements.py
   python3 tests/player_panel_131_contract.py
+  python3 tests/ram_target_slider.py
 fi
 echo "Early Android C compiler check: passed (home, artwork, gesture, detail, trailer, episodes, metadata, player HUD, audio and subtitles)"
