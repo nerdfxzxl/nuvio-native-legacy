@@ -697,10 +697,10 @@ object NvPlayer {
     private const val PREPARO_MAX_US = 5_000_000L
     private const val PREPARO_ESPERA_MS = 30_000L
 
-    private class CargaPlayer(val minMs: Int, maxMs: Int, val bytes: Int, preparando: Boolean, val profile: RamBufferProfile) :
+    private class CargaPlayer(val minMs: Int, maxMs: Int, val bytes: Int, preparando: Boolean, val profile: RamBufferProfile, private val upstreamLoading: Boolean) :
         DefaultLoadControl(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
             minMs, maxMs, profile.startMs, profile.rebufferMs,
-            bytes - minOf(bytes / 8, 8 shl 20), profile.preferTime,
+            if (upstreamLoading) bytes else bytes - minOf(bytes / 8, 8 shl 20), profile.preferTime,
             profile.backMs, profile.keepKeyframe) {
         @Volatile var adotada = !preparando
         @Volatile var cancelada = false
@@ -728,6 +728,7 @@ object NvPlayer {
             if (cancelada) return false
             if (!adotada) return parameters.bufferedDurationUs < PREPARO_MAX_US &&
                 allocator.totalBytesAllocated < tetoPreparo
+            if (upstreamLoading) return super.shouldContinueLoading(parameters)
             // Keep a small forward-sample reserve inside the device budget.
             // Container indexes/back-buffer samples can reach the soft byte
             // target before one second of playable media exists.
@@ -738,6 +739,7 @@ object NvPlayer {
             if (cancelada) return false
             if (!adotada) return parameters.bufferedDurationUs >= 2_500_000L ||
                 allocator.totalBytesAllocated >= tetoPreparo
+            if (upstreamLoading) return super.shouldStartPlayback(parameters)
             val floorUs = minOf(if (parameters.rebuffering) profile.rebufferMs else profile.startMs,
                 if (parameters.rebuffering) 1500 else 1000).toLong() * 1000L
             // At the allocator target Media3 may stop loading below our time
@@ -1896,16 +1898,16 @@ object NvPlayer {
                 android.content.res.Configuration.UI_MODE_TYPE_TELEVISION,
             pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEVISION),
             pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK))
-        val tvHttpBaseline = TvBaselineHttp.eligible(phonePcm, limitedNext, url)
+        val tvProgressive = TvBaselineHttp.eligible(phonePcm, limitedNext, url)
         val memoryBudget = PlaybackMemoryBudget.device(heap, totalMem)
         val allocation = PlaybackMemoryBudget.plan(memoryBudget, targetMb, kbps,
-            configSnapshot.enabled && !tvHttpBaseline, configSnapshot.count, configSnapshot.chunkMb)
+            configSnapshot.enabled && (phonePcm || tvProgressive), configSnapshot.count, configSnapshot.chunkMb)
         val bytes = allocation.bufferMb shl 20
         Log.i(TAG, "[memory-budget] safe=${memoryBudget.safeMb} warning=${memoryBudget.warningMb} requested=$targetMb effective=${allocation.bufferMb} parallel=${allocation.overheadMb}")
-        val r = RecursosPlayer(CargaPlayer(minMs, maxMs, bytes, preparando, profile), maxMs,
+        val r = RecursosPlayer(CargaPlayer(minMs, maxMs, bytes, preparando, profile, !phonePcm), maxMs,
             if (preparando) idiomaAudio else "")
         r.phonePcm = phonePcm
-        Log.i(TAG, "[tv-http-baseline] active=$tvHttpBaseline (direct transport, no parallel queue or disk cache)")
+        Log.i(TAG, "[player2] customized Media3, tvProgressive=$tvProgressive")
         Log.i(TAG, "[device-playback] phone=${r.phonePcm} heapMB=${heap shr 20} physicalMB=${totalMem shr 20} targetMB=${allocation.bufferMb} httpEnabled=${configSnapshot.enabled} httpCount=${configSnapshot.count} requestedChunkMB=${configSnapshot.chunkMb} effectiveChunkMB=${allocation.chunkBytes shr 20} backMs=${profile.backMs} startMs=${profile.startMs} rebufferMs=${profile.rebufferMs}")
         r.outputPolicy = AudioRouteP5D.OutputPolicy(r.phonePcm || effectsEnabled())
         r.routeObserver = AudioRouteObserverP5D(act, principal)
@@ -1929,14 +1931,11 @@ object NvPlayer {
             val checked = java.util.concurrent.atomic.AtomicBoolean()
             val serialHttp: DataSource.Factory = if (limited) LimitedDataSource.Factory(http, { r.carga.cancelada }) {
                 if (checked.compareAndSet(false, true)) nativeLimitedStatus() else 0
-            } else if (tvHttpBaseline) TvBaselineHttp.factory(ua, props) else http
+            } else if (!phonePcm) TvBaselineHttp.factory(ua, props) else http
             val baixa = url.lowercase()
             val adaptativo = baixa.contains(".m3u8") || baixa.contains("m3u8?") || baixa.contains(".mpd")
             // Cache off or not applicable for a VOD: whatever was kept is stale.
-            if (tvHttpBaseline) {
-                // Experimental branch: bypass, but do not erase, the existing VOD disk cache.
-                r.cacheEstado = CacheSessao.DESLIGADO
-            } else if (pedidoCache <= 0 || limited) { r.cacheEstado = CacheSessao.DESLIGADO; if (titulo.isNotEmpty()) CacheMidia.descartar("setting off") }
+            if (pedidoCache <= 0 || limited) { r.cacheEstado = CacheSessao.DESLIGADO; if (titulo.isNotEmpty()) CacheMidia.descartar("setting off") }
             else if (adaptativo || !ParaleloDataSource.serve(Uri.parse(url))) {
                 r.cacheEstado = CacheSessao.NAO_SE_APLICA
                 if (titulo.isNotEmpty()) CacheMidia.descartar("not progressive")
@@ -1966,8 +1965,11 @@ object NvPlayer {
             r.rede = { token ->
                 // Same immutable memory plan as the playback allocator. A
                 // later settings edit belongs to the next opening, not this one.
-                val rede: DataSource.Factory = if (tvHttpBaseline || limited || !configSnapshot.enabled || allocation.chunkBytes <= 0)
+                val rede: DataSource.Factory = if (limited || !configSnapshot.enabled || allocation.chunkBytes <= 0)
                     serialHttp
+                    else if (tvProgressive) ParallelRangeDataSource.Factory(TvBaselineHttp.factory(ua, props),
+                        configSnapshot.count, allocation.chunkBytes.toLong())
+                    else if (!phonePcm) serialHttp
                     else ParaleloDataSource.Factory(ua, props, http, medidor, token, r.parallelStats,
                         configSnapshot.count, allocation.chunkBytes, extraPrefetch = !r.phonePcm)
                 r.cache?.fabrica(rede) { r.carga.cancelada } ?: rede
@@ -2059,7 +2061,12 @@ object NvPlayer {
                         candidates.filter { it.name !in excluded } else candidates
                 })
                 .setEnableDecoderFallback(true)
-            r.fabricaMidia = DefaultMediaSourceFactory(act)
+            val extractors = androidx.media3.extractor.DefaultExtractorsFactory()
+            if (!phonePcm) {
+                extractors.setTsExtractorFlags(androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
+                    .setTsExtractorTimestampSearchBytes(1500 * androidx.media3.extractor.ts.TsExtractor.TS_PACKET_SIZE)
+            }
+            r.fabricaMidia = DefaultMediaSourceFactory(act, extractors)
                 // ParaleloDataSource faz as tres tentativas de transporte;
                 // nao empilhar outra rodada invisivel do Loader antes da
                 // maquina de reconexao 3/10/25 s do nucleo.

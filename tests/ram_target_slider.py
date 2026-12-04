@@ -7,6 +7,7 @@ code=r'''
 #include <assert.h>
 #include "buffer_profile.h"
 int main(void) {
+  assert(NV_RAM_TARGET_STEP_MB == 5);
   assert(nv_ram_target_mb(0)==0);
   assert(nv_ram_target_mb(1)==64);
   assert(nv_ram_target_mb(2)==128);

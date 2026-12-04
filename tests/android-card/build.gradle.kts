@@ -8,7 +8,8 @@ plugins {
 val appMain = file("../../android/app/src/main")
 val prepareRenderer by tasks.registering(Sync::class) {
     from(appMain) {
-        include("java/**/ParaleloDataSource.kt", "java/**/PassivoMedidor.kt", "java/**/StartupMediaGuard.kt", "java/**/TvBaselineHttp.kt")
+        include("java/**/ParaleloDataSource.kt", "java/**/PassivoMedidor.kt", "java/**/StartupMediaGuard.kt", "java/**/TvBaselineHttp.kt",
+            "java/**/IPv4FirstDns.kt", "java/**/PlaybackSocketFactory.kt", "java/**/NoDelaySocketFactory.kt")
         include("java/**/StreamCardText.kt", "res/font/selector_inter.ttf", "res/values/strings.xml")
     }
     into(layout.buildDirectory.dir("renderer"))

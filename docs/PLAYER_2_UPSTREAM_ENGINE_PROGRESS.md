@@ -14,3 +14,13 @@ Branch `feature/player-2-upstream-engine` starts at recovery `de2bdede0c569228a5
 ## Verification and continuation
 
 Physical acceptance pending for TV and phone. Compare identical authorized failing and working streams in cold starts. Measure first frame, network payload during active loading, forward buffer and stall duration. Also test cancel, seek, resume, track switching, ARC and phone playback, profile persistence, and selector frame times in the same catalog.
+
+## Candidate integration
+
+The Android application graph replaces the six forked modules globally and stages checksum-pinned release AARs, engine JNI and AV1/IAMF/MPEG-H extensions from official dev. Original artifacts retain their notices. FFmpeg is already identical. DASH, decoder, database and container use the upstream-compatible Maven versions. The fork's TS extractor enables HDMV DTS and the upstream timestamp search window on TV. Existing renderer adapters keep DSP, passthrough, subtitles and frame callbacks under the same owner.
+
+TV progressive playback uses the upstream ParallelRangeDataSource scheduler when enabled and within its memory budget. TV serial and adaptive media use shared OkHttp with official IPv4-first resolution and playback socket options. Provider headers, verified TLS and Media3 transfer events are preserved. The adapter removes upstream process-wide retained sessions and speculative cross-title caches so closing a source cancels its workers. Legacy's existing proof-aware seek cache remains available. Silent preparation uses serial reads until adoption. Active TV playback delegates loading and startup decisions to the customized DefaultLoadControl with the full effective byte target. Phone keeps its existing transport and loading policy around the shared engine.
+
+Both profiles now adjust in 5 MB increments, keeping old presets and exact saved MB values. Official dev currently uses a 25 MB RAM step and exposes an optional 2048 MB range. Legacy uses the owner's requested increment and retains its 2048 MB endpoint and runtime device clamp. The existing live estimator accounts for configured HTTP chunks; allocator and process readings are separate.
+
+Verification: native slider migration, both profiles' UI plumbing, tile pinning and detail label regression checks passed locally. Compilation, range fixture tests, packaged native libraries and device performance require verification. Check the Android APK workflow for this branch, fix compilation/packaging failures and record the successful run. Verify cold and prepared opens, signed headers, parallel cancel during seeks and cross-title switching before physical acceptance.

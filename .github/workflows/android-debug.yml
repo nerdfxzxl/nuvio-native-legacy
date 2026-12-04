@@ -8,9 +8,11 @@ on:
     branches:
       - feature/official-stream-selector
       - recovery/tv-upstream-baseline
+      - feature/player-2-upstream-engine
     paths:
       - docs/ci/trigger-netflix-detail-once.txt
       - docs/TV_UPSTREAM_TRANSPORT_BASELINE.md
+      - docs/PLAYER_2_UPSTREAM_ENGINE_PROGRESS.md
 
 permissions:
   contents: read
