@@ -4,22 +4,30 @@ import xml.etree.ElementTree as ET
 from collections import defaultdict
 from zipfile import ZipFile
 
+errors = []
+def check(condition, message):
+    if not condition:
+        errors.append(str(message))
+        print("FAIL:", message, flush=True)
+
 original, = pathlib.Path(sys.argv[1]).rglob("*.apk")
 with ZipFile(original) as old, ZipFile(sys.argv[2]) as new:
     actual_abis = {n.split("/")[1] for n in new.namelist() if n.startswith("lib/") and n.endswith(".so")}
-    assert actual_abis == {"arm64-v8a", "armeabi-v7a"}, actual_abis
+    print("Packaged ABIs:", sorted(actual_abis), flush=True)
+    check(actual_abis == {"arm64-v8a", "armeabi-v7a"}, f"Unexpected ABIs: {actual_abis}")
     for abi in ("arm64-v8a", "armeabi-v7a"):
         for lib in ("libmain.so", "libSDL2.so", "libcurl.so", "libjpeg.so", "libwebp.so"):
             path = f"lib/{abi}/{lib}"
-            assert old.read(path) == new.read(path), path
-        assert new.getinfo(f"lib/{abi}/libmedia3_exoplayer_jni.so").file_size > 0
+            check(path in old.namelist() and path in new.namelist() and old.read(path) == new.read(path), f"Missing or changed native library: {path}")
+        engine = f"lib/{abi}/libmedia3_exoplayer_jni.so"
+        check(engine in new.namelist() and new.getinfo(engine).file_size > 0, f"Missing official engine JNI: {engine}")
     for path in old.namelist():
         if not path.endswith("/") and path.startswith(("assets/art/", "assets/fonts/", "assets/licencas/")):
-            assert old.read(path) == new.read(path), path
+            check(path in new.namelist() and old.read(path) == new.read(path), f"Missing or changed asset: {path}")
     dex = b"".join(new.read(n) for n in new.namelist() if n.startswith("classes") and n.endswith(".dex"))
     for descriptor in (b"Lspace/nuvio/nativelegacy/NuvioActivity;", b"Lcom/nuvio/tv/MainActivity;",
                        b"Lcom/nuvio/tv/HybridPlaybackBridge;", b"Landroidx/media3/exoplayer/upstream/DefaultAllocatorNative;"):
-        assert descriptor in dex, descriptor
+        check(descriptor in dex, f"Missing DEX descriptor: {descriptor!r}")
     totals = defaultdict(int)
     for entry in new.infolist():
         parts = entry.filename.split("/")
@@ -32,7 +40,7 @@ with ZipFile(original) as old, ZipFile(sys.argv[2]) as new:
 root = ET.parse(sys.argv[3]).getroot()
 A = "{http://schemas.android.com/apk/res/android}"
 app = root.find("application")
-assert root.get("package") == "com.nuvio.hybridpoc", root.get("package")
+check(root.get("package") == "com.nuvio.hybridpoc", f"Wrong package: {root.get('package')}")
 launchers = set()
 for component in app:
     if component.tag not in ("activity", "activity-alias"):
@@ -42,7 +50,9 @@ for component in app:
                                    "android.intent.category.LEANBACK_LAUNCHER"}
                for c in filt.findall("category")):
             launchers.add(component.get(A+"name"))
-assert launchers == {"space.nuvio.nativelegacy.NuvioActivity"}, launchers
-assert any(c.get(A+"name") in {"com.nuvio.tv.MainActivity", ".MainActivity"}
-           for c in app.findall("activity"))
+check(launchers == {"space.nuvio.nativelegacy.NuvioActivity"}, f"Unexpected launchers: {launchers}")
+check(any(c.get(A+"name") in {"com.nuvio.tv.MainActivity", ".MainActivity"}
+          for c in app.findall("activity")), "Missing official Activity")
+if errors:
+    raise SystemExit(f"APK verification failed: {len(errors)} check(s)")
 print("PASS: sole Legacy launcher, ARM-only package, official player Activity, exact native UI and artwork.")

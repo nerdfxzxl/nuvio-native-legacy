@@ -190,14 +190,18 @@ def stage(legacy, upstream, apk, sdl_java, bridge):
             'variant.applicationId.set(if (isPlaystore) "com.nuvio.appdebug" else "com.nuvio.hybridpoc")')
         s = replace_once(s, 'buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "true")',
             'buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")')
-        s = replace_once(s, 'include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")',
-            'include("armeabi-v7a", "arm64-v8a")')
+        # Produce one APK from a filtered native model, not a split-universal
+        # output (which may include every ABI from transitive AARs).
+        s = replace_once(s, 'isEnable = !buildingAppBundle', 'isEnable = false')
+        s = replace_once(s, '        minSdk = 24',
+            '        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }\n'
+            '        minSdk = 24')
         # ABI split selection does not filter the universal APK's merged JNI payload.
         # Filter packaging itself, and prevent AGP from re-stripping the already
         # packaged Legacy binaries: the verifier requires their exact bytes.
         s = replace_once(s, 'keepDebugSymbols += "**/libnuvio_usenet.so"',
             'keepDebugSymbols += "**/libnuvio_usenet.so"\n'
-            '            excludes += listOf("lib/x86/**", "lib/x86_64/**")\n'
+            '            excludes += listOf("**/x86/*.so", "**/x86_64/*.so")\n'
             '            keepDebugSymbols += listOf('
             + ", ".join('"**/' + lib + '"' for lib in NATIVE) + ')')
         return replace_once(s, 'implementation(libs.coil.compose)',
