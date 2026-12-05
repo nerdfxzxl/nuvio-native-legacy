@@ -2,7 +2,7 @@ name: Hybrid proof of concept (official player)
 on:
   workflow_dispatch:
   push:
-    branches: [experiment/nuviotv-master-hybrid-poc]
+    branches: [experiment/nuviotv-master-hybrid-poc, experiment/hybrid-direct-player]
     paths:
       - 'tools/hybrid-poc/**'
       - '.github/workflows/hybrid-poc.yml'

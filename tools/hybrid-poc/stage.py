@@ -140,6 +140,7 @@ def stage(legacy, upstream, apk, sdl_java, bridge):
         return s
     patch(dst / "NuvioActivity.kt", legacy_activity)
     shutil.copy2(bridge, app / "java/com/nuvio/tv/HybridPlaybackBridge.kt")
+    shutil.copy2(bridge.with_name("HybridDirectPlayer.kt"), app / "java/com/nuvio/tv/HybridDirectPlayer.kt")
     shutil.copy2(bridge.with_name("HybridDpadGestures.kt"), app / "java/com/nuvio/tv/HybridDpadGestures.kt")
     def upstream_activity(s):
         s = replace_once(s, '    override fun dispatchKeyEvent(event: KeyEvent): Boolean {',
@@ -184,20 +185,18 @@ def stage(legacy, upstream, apk, sdl_java, bridge):
         if s.count("captureDeepLinkIntent(intent)") != 2:
             raise ValueError("Unexpected upstream Intent handlers")
         s = s.replace("captureDeepLinkIntent(intent)", "captureHybridLaunch(intent)\n        captureDeepLinkIntent(intent)")
-        return replace_once(s,
-            'val pendingLaunch by pendingLaunchIntent.collectAsState()',
-            '''val pendingHybrid by pendingHybridLaunch.collectAsState()
-                    LaunchedEffect(navController, actualRoute, layoutChosen, needsExperienceSelection, pendingHybrid) {
-                        val request = pendingHybrid ?: return@LaunchedEffect
-                        if (actualRoute == null || !layoutChosen || needsExperienceSelection) return@LaunchedEffect
-                        pendingHybridLaunch.value = null
-                        navController.navigate(Screen.Player.createRoute(
-                            streamUrl = request.url,
-                            title = request.title.ifBlank { "Hybrid playback" }
-                        ))
-                    }
-
-                    val pendingLaunch by pendingLaunchIntent.collectAsState()''')
+        s = replace_once(s,
+            '                    if (!surfaceContentReady) {',
+            '''                    val directRequest by pendingHybridLaunch.collectAsState()
+                    if (hybridPlaybackOwned) {
+                        startupDestination = StartupDestination.Content
+                        directRequest?.let { request ->
+                            key(request.id) {
+                                HybridDirectPlayer(request) { finishHybridPlayback() }
+                            }
+                        }
+                    } else if (!surfaceContentReady) {''')
+        return s
     patch(app / "java/com/nuvio/tv/MainActivity.kt", upstream_activity)
     patch(app / "java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt", lambda s: replace_once(
         s, "onBackPress = { currentVideoId, currentSeason, currentEpisode, autoPlayEnabled, playbackCompleted ->",
@@ -265,6 +264,13 @@ def stage(legacy, upstream, apk, sdl_java, bridge):
         application.append(activity)
         return ET.tostring(root, encoding="unicode")
     patch(manifest, hybrid_manifest)
+    # HUD availability and active state default to on, but an explicit user choice wins.
+    hud = upstream / "app/src/main/java/com/nuvio/tv/data/local/DeviceLocalPlayerPreferences.kt"
+    patch(hud, lambda s: replace_once(
+        replace_once(s, "prefs[playerStatsHudButtonEnabledKey] ?: false",
+                        "prefs[playerStatsHudButtonEnabledKey] ?: true"),
+        "prefs[playerStatsHudActiveKey] ?: false",
+        "prefs[playerStatsHudActiveKey] ?: true"))
     # The upstream player source and its local engine AARs must remain pristine.
     subprocess.run(["git", "-C", str(upstream), "diff", "--exit-code", "--",
                     "app/src/main/java/com/nuvio/tv/ui/screens/player", "app/libs"], check=True)
