@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Stage the pinned native UI into a disposable, clean upstream checkout.
 
-The existing native UI is taken from APK 158, not reimplemented. Only a
-headerless HTTP handoff is supported in this feasibility build.
+The native UI is rebuilt from pinned APK 158 source with a structured playback contract. The staged hybrid uses its exact verified native binaries.
 """
 import argparse
 import pathlib
@@ -124,7 +123,7 @@ def stage(legacy, upstream, apk, sdl_java, bridge):
         s = replace_once(s,
             '}.distinctBy { it.first }.sortedBy { it.second.lowercase() }\n            .joinToString("\\n")',
             '}.distinctBy { it.first }.sortedBy { it.second.lowercase() }\n'
-            '            .plus("space.nuvio.hybrid.internal" to "NuvioTV Hybrid (POC)")\n'
+            '            .plus("space.nuvio.hybrid.internal" to "Player 2 (NuvioTV)")\n'
             '            .joinToString("\\n")')
         s = replace_once(s,
             'fun abrirExterno(url: String, titulo: String, pacote: String): Boolean = try {\n'
@@ -137,7 +136,15 @@ def stage(legacy, upstream, apk, sdl_java, bridge):
         s = replace_once(s,
             'if (pacote.isNotEmpty()) i.setPackage(pacote)\n        startActivity(i)\n        true\n    } catch (e: Exception) { false }',
             'if (pacote.isNotEmpty()) i.setPackage(pacote)\n        startActivity(i)\n        true\n        }\n    } catch (e: Exception) { false }')
-        return s
+        return replace_once(s,
+            'fun abrirExterno(url: String, titulo: String, pacote: String): Boolean = try {',
+            '''fun abrirHybrid(url: String, titulo: String, headers: String, contentId: String,
+                    contentType: String, videoId: String, context: String): Boolean =
+        com.nuvio.tv.HybridPlaybackBridge.launchStructured(this, url, titulo, headers, contentId, contentType, videoId, context)
+
+    fun hybridProgress(): String = com.nuvio.tv.HybridPlaybackBridge.drainProgress()
+
+    fun abrirExterno(url: String, titulo: String, pacote: String): Boolean = try {''')
     patch(dst / "NuvioActivity.kt", legacy_activity)
     shutil.copy2(bridge, app / "java/com/nuvio/tv/HybridPlaybackBridge.kt")
     shutil.copy2(bridge.with_name("HybridDirectPlayer.kt"), app / "java/com/nuvio/tv/HybridDirectPlayer.kt")
@@ -162,6 +169,8 @@ def stage(legacy, upstream, apk, sdl_java, bridge):
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {''')
+        s = replace_once(s, '    override fun onDestroy() {\n        super.onDestroy()',
+            '    override fun onDestroy() {\n        if (hybridPlaybackOwned) HybridPlaybackBridge.finish(pendingHybridLaunch.value?.id)\n        super.onDestroy()')
         s = replace_once(s, '    override fun onPause() {\n        super.onPause()',
             '    override fun onPause() {\n        hybridDpad.cancel()\n        super.onPause()')
         s = replace_once(s,
@@ -179,6 +188,7 @@ def stage(legacy, upstream, apk, sdl_java, bridge):
 
     internal fun finishHybridPlayback(): Boolean {
         if (!hybridPlaybackOwned) return false
+        HybridPlaybackBridge.finish(pendingHybridLaunch.value?.id)
         finish()
         return true
     }''')
@@ -271,10 +281,38 @@ def stage(legacy, upstream, apk, sdl_java, bridge):
                         "prefs[playerStatsHudButtonEnabledKey] ?: true"),
         "prefs[playerStatsHudActiveKey] ?: false",
         "prefs[playerStatsHudActiveKey] ?: true"))
-    # The upstream player source and its local engine AARs must remain pristine.
-    subprocess.run(["git", "-C", str(upstream), "diff", "--exit-code", "--",
-                    "app/src/main/java/com/nuvio/tv/ui/screens/player", "app/libs"], check=True)
-    print("Staged real Legacy UI and the official player handoff; player sources and engine AARs unchanged.")
+    # Only the two explicit resume/exit hooks may differ from upstream player sources.
+    obs = app / "java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerObservers.kt"
+    patch(obs, lambda s: replace_once(s,
+        'internal suspend fun PlayerRuntimeController.loadSavedProgressSuspend(season: Int?, episode: Int?) {',
+        '''internal suspend fun PlayerRuntimeController.loadSavedProgressSuspend(season: Int?, episode: Int?) {
+    val hybrid = com.nuvio.tv.HybridPlaybackBridge.requestFor(savedStateHandle.get<String>("hybridRequestId"))
+    if (hybrid != null) {
+        pendingResumeProgress = if (hybrid.resumeMs > 0 || hybrid.resumePct > 0) WatchProgress(
+            contentId = hybrid.contentId, contentType = hybrid.contentType, name = hybrid.title,
+            poster = null, backdrop = null, logo = null, videoId = hybrid.videoId,
+            season = hybrid.season.takeIf { hybrid.episode > 0 },
+            episode = hybrid.episode.takeIf { it > 0 }, episodeTitle = null,
+            position = hybrid.resumeMs, duration = 0L, lastWatched = 0L,
+            progressPercent = hybrid.resumePct.takeIf { it > 0 }?.toFloat()
+        ) else null
+        return
+    }'''))
+    vm = app / "java/com/nuvio/tv/ui/screens/player/PlayerViewModel.kt"
+    patch(vm, lambda s: replace_once(s,
+        '    fun stopAndRelease() {\n        postPlayRecommendationController.stop()',
+        '''    fun stopAndRelease() {
+        val timeline = playbackTimeline.value
+        com.nuvio.tv.HybridPlaybackBridge.sample(
+            controller.savedStateHandle.get<String>("hybridRequestId"), timeline.currentPosition,
+            timeline.duration, uiState.value.isPlaying, controller.hasRenderedFirstFrame && !timeline.isLive
+        )
+        postPlayRecommendationController.stop()'''))
+    subprocess.run(["git", "-C", str(upstream), "diff", "--exit-code", "--", "app/libs"], check=True)
+    changed = subprocess.check_output(["git", "-C", str(upstream), "diff", "--name-only", "--",
+                    "app/src/main/java/com/nuvio/tv/ui/screens/player"], text=True).splitlines()
+    assert set(changed) == {str(obs.relative_to(upstream)), str(vm.relative_to(upstream))}, changed
+    print("Staged rebuilt Legacy UI and structured direct player; upstream engine AARs unchanged.")
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()

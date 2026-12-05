@@ -40,6 +40,14 @@ internal fun HybridDirectPlayer(request: HybridPlaybackBridge.Request, onExit: (
                         type = NavType.StringType
                         defaultValue = URLEncoder.encode(request.title.ifBlank { "Hybrid playback" }, "UTF-8")
                     },
+                    navArgument("hybridRequestId") {
+                        type = NavType.StringType
+                        defaultValue = request.id
+                    },
+                    navArgument("headers") {
+                        type = NavType.StringType
+                        defaultValue = URLEncoder.encode(org.json.JSONObject(request.headers).toString(), "UTF-8")
+                    },
                     navArgument("autoPlayNav") {
                         type = NavType.StringType
                         defaultValue = "false"
@@ -65,6 +73,16 @@ internal fun HybridDirectPlayer(request: HybridPlaybackBridge.Request, onExit: (
                             onExit()
                             break
                         }
+                    }
+                }
+                LaunchedEffect(model, request.id) {
+                    while (true) {
+                        val timeline = model.playbackTimeline.value
+                        val state = model.uiState.value
+                        HybridPlaybackBridge.sample(request.id, timeline.currentPosition, timeline.duration,
+                            state.isPlaying && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+                            model.controller.hasRenderedFirstFrame && !timeline.isLive)
+                        delay(500)
                     }
                 }
                 PlayerScreen(
