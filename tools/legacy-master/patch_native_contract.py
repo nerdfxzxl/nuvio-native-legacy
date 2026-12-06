@@ -63,6 +63,11 @@ edits = [
     "src/app.c",
     "      if (ajustes_retomada_morna() && !player_retido() && !player_aberto() &&",
     "      if (\n#ifdef NV_ANDROID\n          0 &&\n#endif\n          ajustes_retomada_morna() && !player_retido() && !player_aberto() &&"
+  ],
+  [
+    "src/ajustes.c",
+    "  if (op == AJ_PLAYER_EXTERNO || op == AJ_PLAYER_ANIME) return 1;   // #501: so ha outro player no Android",
+    "  if (op == AJ_PLAYER_EXTERNO || op == AJ_PLAYER_ANIME) return 0;   // Official-only Android playback"
   ]
 ]
 for file, old, new in edits:
