@@ -66,8 +66,8 @@ edits = [
   ],
   [
     "src/ajustes.c",
-    "  if (op == AJ_PLAYER_EXTERNO || op == AJ_PLAYER_ANIME) return 1;   // #501: so ha outro player no Android",
-    "  if (op == AJ_PLAYER_EXTERNO || op == AJ_PLAYER_ANIME) return 0;   // Official-only Android playback"
+    "#ifndef NV_ANDROID\n  if (op == AJ_PLAYER_EXTERNO || op == AJ_PLAYER_ANIME) return 1;   // #501: so ha outro player no Android\n#endif",
+    "  if (op == AJ_PLAYER_EXTERNO || op == AJ_PLAYER_ANIME) return 1;   // Only official VOD playback in this experiment"
   ]
 ]
 for file, old, new in edits:

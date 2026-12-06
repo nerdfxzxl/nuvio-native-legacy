@@ -322,6 +322,8 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz | tar xz -C "$RUNNER_TEMP"
           python3 -m py_compile tools/legacy-master/stage.py
           python3 tools/legacy-master/stage.py legacy-src master-src "${apks[0]}" "$RUNNER_TEMP/SDL2-2.30.9/android-project/app/src/main/java/org/libsdl/app" tools/legacy-master/HybridPlaybackBridge.kt
+      - name: Release native Gradle daemon before compiling official Kotlin
+        run: android/gradlew --stop
       - name: Install official compile SDK
         run: sdkmanager --install "platforms;android-36"
       - name: Prepare existing optional application configuration and test signing

@@ -301,6 +301,14 @@ def modularize(legacy, root):
         A + "theme": "@style/Theme.MyApplication",
     })
     (libmain / "AndroidManifest.xml").write_text(ET.tostring(lib_manifest, encoding="unicode"), encoding="utf-8")
+    # The optional full-flavor updater belongs to the old upstream application,
+    # not to this Legacy package. Do not register its receivers or jobs.
+    full_manifest_path = lib / "src/full/AndroidManifest.xml"
+    full_manifest = ET.parse(full_manifest_path).getroot()
+    for node in list(full_manifest):
+        if node.tag in ("uses-permission", "application"):
+            full_manifest.remove(node)
+    full_manifest_path.write_text(ET.tostring(full_manifest, encoding="unicode"), encoding="utf-8")
 
     # Hilt application root belongs to Legacy. Keep the upstream shared
     # application helpers in the library (including the HTTP cookie jar).
@@ -335,6 +343,8 @@ class LegacyMasterApplication : NuvioApplication() {
         s = replace_once(s, '        applicationId = "com.nuvio.tv"', '''        buildConfigField("String", "APPLICATION_ID", "\\"space.nuvio.legacymaster\\"")
         buildConfigField("String", "VERSION_NAME", "\\"1.2.0-beta.5\\"")
         buildConfigField("int", "VERSION_CODE", "1084")''')
+        s = strip_between(s, '        create("benchmark") {', "    compileOptions {")
+        s = replace_once(s, "    compileOptions {", "    }\n\n    compileOptions {")
         for line in ('        targetSdk = 36\n', '        versionCode = 1084\n',
                      '        versionName = "1.2.0-beta.5"\n', '            applicationId = "com.nuvio.app"\n',
                      '            signingConfig = signingConfigs.getByName("release")\n',
@@ -348,8 +358,6 @@ class LegacyMasterApplication : NuvioApplication() {
                 signingConfigs.getByName("release")
             }
 ''', "")
-        s = strip_between(s, '        create("benchmark") {', "    compileOptions {")
-        s = replace_once(s, "    compileOptions {", "    }\n\n    compileOptions {")
         s = strip_between(s, "androidComponents {", "afterEvaluate {")
         s = strip_between(s, "baselineProfile {", "// Same pinned speech runtime")
         s = replace_once(s, '    baselineProfile(project(":baselineprofile"))\n', "")
@@ -357,7 +365,7 @@ class LegacyMasterApplication : NuvioApplication() {
                             'buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")')
         # App-facing Legacy wrappers need the exact same Media3/Compose
         # classes as the imported library; expose its runtime dependencies.
-        s = re.sub(r"(?m)^    implementation\(", "    api(", s)
+        s = re.sub(r"(?m)^([ \t]+)implementation\(", r"\1api(", s)
         s = s.replace('"fullImplementation"', '"fullApi"')
         return s
     patch(lib / "build.gradle.kts", library_gradle)
