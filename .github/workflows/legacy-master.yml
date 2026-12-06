@@ -323,7 +323,8 @@ jobs:
           python3 -m py_compile tools/legacy-master/stage.py
           python3 tools/legacy-master/stage.py legacy-src master-src "${apks[0]}" "$RUNNER_TEMP/SDL2-2.30.9/android-project/app/src/main/java/org/libsdl/app" tools/legacy-master/HybridPlaybackBridge.kt
       - name: Install official compile SDK
-        run: sdkmanager --install "platforms;android-36"      - name: Prepare existing optional application configuration and test signing
+        run: sdkmanager --install "platforms;android-36"
+      - name: Prepare existing optional application configuration and test signing
         working-directory: master-src
         env:
           NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
