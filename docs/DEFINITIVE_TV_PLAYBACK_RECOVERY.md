@@ -174,9 +174,12 @@ The owner requested an in-app Legacy/upstream-style transport selector before
 physical acceptance. These changes were committed and pushed to
 `recovery/definitive-tv-playback` as `9aaba46`, based on `927b8ea`. Android
 workflow [47862345098](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47862345098)
-passed native ARM64 and artwork checks but failed one Android-card assertion;
-the APK job was skipped. A test-only host assertion was corrected and awaits
-the authorized retry. See `docs/AI_HANDOVER.md` for the detailed audit.
+had one test-only host assertion failure, corrected in `d86aff3`. Workflow
+[47863896581](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47863896581)
+passed preflight and all Android-card tests but failed at Kotlin compilation:
+the `upstream` stats snapshot was scoped inside a lambda and used afterward.
+The scope fix is in the current worktree. See `docs/AI_HANDOVER.md` for the
+detailed audit.
 
 * The append-only, device-local selector defaults to Legacy. The upstream
   style is used only for Android TV progressive HTTP(S); phones, limited
@@ -208,11 +211,13 @@ the authorized retry. See `docs/AI_HANDOVER.md` for the detailed audit.
   sanitization, and receive-window decision thresholds. The Android workflow
   preflight now runs these tests and the updated P2 source contract.
 * Local source/localization checks pass. In Actions run `47862345098`, native
-  ARM64 compile-check and artwork validation passed. All 17 Android-card tests
-  ran; 16 passed and `serialTransferCounterReportsPayloadAndOnlySanitizedOrigin`
-  failed because the test assumed a hard-coded loopback hostname. The test
-  now derives the expected host and port from MockWebServer's URL. The APK
-  job was skipped; the fix awaits a workflow retry.
+  ARM64 compile-check and artwork validation passed; 16 of 17 Android-card
+  tests passed, with one brittle loopback-host assertion. That assertion was
+  fixed in `d86aff3`. Run `47863896581` passed native/artwork preflight and all
+  17 Android-card tests, but `:app:compileDebugKotlin` failed with
+  `Unresolved reference 'upstream'` at `NvPlayer.kt:2714`, then the other
+  references in the same scope. The snapshot has been moved outside the
+  lambda; the correction awaits commit and a workflow retry. No APK was built.
 * Local Android-card test and APK build remain unverified: the only installed Java is Temurin 27.0.1.1, which
   the Gradle/Kotlin toolchain rejects; `ANDROID_HOME` and an SDK are absent.
   Native SDL tests also need SDL2 development headers, and the P5 Kotlin tests
@@ -296,19 +301,19 @@ the authorized retry. See `docs/AI_HANDOVER.md` for the detailed audit.
   [#2](https://github.com/nerdfxzxl/nuvio-native-legacy/pull/2) targets
   `feature/official-stream-selector` and remains open, unmerged.
 * The previous successful APK run does not contain the new A/B transport.
-  Workflow `47862345098` did not build an APK because one preflight test
-  failed; its test correction awaits a retry. Physical TV/phone validation is not performed. No
-  throughput cause or physical acceptance is confirmed; build and tests are
-  not a substitute.
+  Run `47863896581` passed preflight but did not build an APK due to Kotlin
+  compilation failure. The scope correction awaits retry. Physical TV/phone
+  validation is not performed. No throughput cause or physical acceptance is
+  confirmed; build and tests are not a substitute.
 
 ## Continuing work
 
 1. Keep further work on `recovery/definitive-tv-playback`; do not merge any
    experiment branch. Review and update PR #2 without merging automatically.
 2. The successful prior workflow run and APK hash are recorded above, but
-   that APK predates the new transport. Commit/push the host assertion fix and
-   run the authorized Android workflow once. Inspect logs, record its
-   test/build result and artifact hash, and do not trigger repeated full
+   that APK predates the new transport. Commit/push the `upstream` scope fix
+   and updated handoff, run the authorized Android workflow once, and inspect
+   logs. Record its test/build result and artifact hash; avoid repeated full
    builds to discover individual compile errors.
 3. Physical comparison must use identical authorized working/failing sources
    and settings. Record sanitized first error/stage, time to first frame,

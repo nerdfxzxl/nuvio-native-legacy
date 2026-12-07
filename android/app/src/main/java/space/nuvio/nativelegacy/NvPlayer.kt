@@ -2623,6 +2623,11 @@ object NvPlayer {
         val e = resources.parallelStats
         // Only publish observations from the active main-looper player.
         // No setters, no track selection, no decoder/allocator changes.
+        val upstream = if (resources.transportMode == PlaybackTransportMode.UPSTREAM_STYLE) {
+            resources.upstreamHttpStats.snapshot()
+        } else {
+            null
+        }
         runCatching {
             val fmt = p.videoFormat
             val cfg = resources.videoConfig?.takeIf { fmt != null && it.matches(fmt, videoDecoderName) }
@@ -2679,11 +2684,6 @@ object NvPlayer {
             val underruns = if (nativeUnderruns != null) "$uiUnderruns · native $nativeUnderruns" else "$uiUnderruns"
             val skipped = p.videoDecoderCounters?.skippedOutputBufferCount?.toString().orEmpty()
             val bitrate = listOf(fmt?.bitrate ?: -1, af?.bitrate ?: -1).filter { it > 0 }.sumOf { it.toLong() }
-            val upstream = if (resources.transportMode == PlaybackTransportMode.UPSTREAM_STYLE) {
-                resources.upstreamHttpStats.snapshot()
-            } else {
-                null
-            }
             val connections = when {
                 upstream != null ->
                     "${upstream.activeCalls} active · pool ${upstream.pooledConnections}/${upstream.idleConnections}"
