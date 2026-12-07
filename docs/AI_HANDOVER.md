@@ -84,8 +84,10 @@ This section records the later transport work requested after APK #160. The
 implementation is committed and pushed on `recovery/definitive-tv-playback`
 as `9aaba46`, based on `927b8ea`. Workflow
 [47862345098](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47862345098)
-is running; no result or new APK is available yet. Do not treat this build as
-physically accepted or as a confirmed throughput fix.
+failed in Android-card preflight after native C/asset checks passed: 17 tests
+ran and one brittle host assertion failed. The test now derives the expected
+host from MockWebServer; this fix is pending commit and workflow retry. No APK
+was produced. Do not treat this as physical acceptance or a throughput fix.
 
 ### Official-source comparison
 
@@ -185,11 +187,13 @@ The read-only `readonly/NuvioTV/dev` ref was inspected at
   its conditional-platform parsing (duplicate `AJ_BUFFER` / platform-guarded
   row handling); this was not added to CI.
 - The prior passing APK remains run `47848102832`; no newer APK exists yet.
-  The focused transport tests, full Android-card Gradle suite, full debug APK
-  build and `:app:testDebugUnitTest` are running in
-  [47862345098](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47862345098).
-  Inspect all logs, download the final APK, and record its SHA-256 and run
-  link here after the run completes.
+  Run `47862345098` passed ARM64 native compile-check and artwork validation,
+  but failed the Android-card suite: 17 tests completed, with only
+  `UpstreamPlaybackHttpTest.serialTransferCounterReportsPayloadAndOnlySanitizedOrigin`
+  failing at its hard-coded `127.0.0.1` assertion. That assertion now checks
+  the host/port from MockWebServer's actual URL. The APK job was skipped.
+  Commit/push the fix and run the authorized workflow once more; inspect logs,
+  download the final APK, and record its SHA-256 and run link.
 - No local or CI result can prove network improvement. Install the same APK
   on the target TV and phone; compare both selector modes using the same
   stream, measuring startup/rebuffering, transfer throughput, range/reuse
@@ -261,6 +265,7 @@ identified as such rather than reconstructed.
 | `bash tests/ajustes_secoes.sh` | Check native setting sections; parser failed on conditional-platform rows, reporting a duplicate `AJ_BUFFER` and missing platform-guarded rows. Exact stderr was not retained. This check is not part of the Android workflow. | Duplicate `AJ_BUFFER` / missing rows after the script's conditional preprocessing. | Test parser limitation, not Assisted Permissions, repository access or Android SDK. Allow all/Actions will not repair the parser. | Fix the parser if this optional check is needed; current append-only/JNI/UI contracts are covered by `tests/http_transport_config.py` and CI C preflight. |
 | First GitHub Contents API verification (`gh api repos/.../contents/docs/AI_HANDOVER.md -f ref=recovery/definitive-tv-playback`) | Confirm the final report was visible on the pushed branch; this request returned 404. | `{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}` and `gh: Not Found (HTTP 404)`. | The request form did not resolve the file on the selected ref; exact API parameter behavior was not established. Repeating with an explicit URL query string for `ref` succeeded for both handoff files. Not an access denial. Allow all and Actions mode were unnecessary. | No further action; both files are verified at the recovery ref. |
 | Recovery APK workflow and artifact | First run `47847071509` failed at C-test linking; after adding `-lm`, retry `47848102832` passed preflight, APK build, JVM tests and artifact upload. APK downloaded and ZIP integrity checked. | First-run error listed above. Retry conclusion: `success`; artifact `Nuvio-2.0.8-android-debug.apk`, SHA-256 `f960805cb2ad63fbf1539007f88a1965dbe744d3455ad672ea9d3bf1cb377590`. | First run was a test-runner linker defect, not permission or spending. Retry worked on standard public Actions runners. | No further build action. Download artifact from run `47848102832`; physical acceptance is still required. |
+| Android transport workflow run `47862345098`, step `Check stream-card wrapping and color emoji with Android graphics` | Run regression suite before the APK job. Native ARM64 compile-check, artwork validation and Gradle cache setup passed. All sources compiled and 17 unit tests ran; one transport test failed, so APK job was skipped. | `UpstreamPlaybackHttpTest > serialTransferCounterReportsPayloadAndOnlySanitizedOrigin FAILED`; `java.lang.AssertionError` at `UpstreamPlaybackHttpTest.kt:130`; `17 tests completed, 1 failed`; `:testDebugUnitTest FAILED`. | Brittle test assumption that MockWebServer's host string always starts with `127.0.0.1`; not an Assisted Permissions, repo, network or usage denial. The test now derives host/port from the MockWebServer URL. Allow all/Cloud-to-Actions will not fix the assertion; Actions successfully compiled and ran the test suite. | Commit/push the test fix and retry the authorized Android workflow once; investigate any further actual failures from its logs. |
 | Initial official-source search `git grep ... refs/remotes/official/dev` | Locate HTTP and load-control configuration; failed because the fetched ref is named `readonly/NuvioTV/dev`. The search was rerun successfully against that ref. | `fatal: unable to resolve revision: refs/remotes/official/dev` | Incorrect local ref name, not network or permission. Allow all and Actions mode are irrelevant. | No action; the correct read-only ref was used for subsequent comparisons. |
 | First combined `functions.apply_patch` updating the source contract | Update counter contract, add passive-meter assertions, and tighten the setting regex; only the transport helper hunk applied before the source-contract context mismatch stopped the remaining hunks. | `Failed while applying Update File: tests/playback_p2_source_contract.py: Error: Failed to find expected lines ... Remaining hunks were not attempted.` | Stale patch context after earlier edits. Not a permission failure. Allow all/Actions would not fix the mismatch. | Re-read the current files and applied the remaining changes separately. |
 | Initial `python3 tests/playback_p2_source_contract.py` runs | Check P2 and HTTP transfer contracts; initially failed on obsolete text assertions for the extracted counter and strengthened audio gate. Updated assertions then passed. | First: `P2 SOURCE FAIL: HTTP measured payload from Media3 actual transfer events`; next: `P2 SOURCE FAIL: audio stays silent until first stable rendered video frame`. Final run: `P2 SOURCE CONTRACTS: PASS`. | Stale source-contract expectations, not an application regression. Allow all and Actions mode were not relevant. | No action; contract updated for the current implementation and included in preflight. |

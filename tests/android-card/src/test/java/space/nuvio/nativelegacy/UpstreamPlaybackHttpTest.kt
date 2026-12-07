@@ -14,6 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
+import java.net.URL
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -127,7 +128,10 @@ class UpstreamPlaybackHttpTest {
             assertEquals(7L, snapshot.bytes)
             assertEquals(0, snapshot.activeTransfers)
             assertEquals(1L, snapshot.requests)
-            assertTrue(snapshot.origin!!.startsWith("http://127.0.0.1:"))
+            val expected = server.url("/").toUrl()
+            val origin = URL(snapshot.origin!!)
+            assertEquals(expected.host, origin.host)
+            assertEquals(server.port, origin.port)
             assertFalse(snapshot.origin!!.contains("/signed"))
             assertFalse(snapshot.origin!!.contains("token"))
         } finally {
