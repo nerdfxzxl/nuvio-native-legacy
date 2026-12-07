@@ -216,38 +216,38 @@ physical playback.
 * Added `:app:testDebugUnitTest` to the Android workflow after the APK build so
   `PlaybackRecoveryPolicyTest` runs before artifact upload.
 * Source investigation and CI history are complete. No Android SDK, Android
-  NDK, Gradle cache, or Android dependency cache is installed in this
-  workspace. Local Android compilation is therefore not currently available.
-* `bash tests/audioescolha.sh` passed. The three existing TV recovery contract
-  tests (`physical_recovery_146.py`, `_147.py`, `_149.py`) passed. The updated
-  `tests/player_prefs.sh` cannot run locally because SDL2 development
-  dependencies are absent; before it was made platform-aware, the repository
-  script also failed here on its macOS-only `-framework OpenGL` flag. The
-  first recovery Actions run, `47847071509`, installed SDL and exposed a
-  missing Linux `-lm` linker flag in this test runner; that correction is
-  applied locally and needs a workflow retry. No Android APK or JVM result
-  exists yet. `git diff --check` passed.
-* The owner authorized the official read-only fetch, workflow changes and
-  recovery commit/push. Official source is fetched read-only. Recovery code,
-  tests and handoffs are pushed at `f606c31`; only the Linux link fix and
-  latest run-status documentation remain uncommitted.
+  NDK, Gradle cache, or Android dependency cache is installed locally, so the
+  build ran in GitHub Actions.
+* `bash tests/audioescolha.sh` and TV recovery contract tests
+  (`physical_recovery_146.py`, `_147.py`, `_149.py`) passed locally. The
+  expanded `tests/player_prefs.sh` could not compile locally because SDL2
+  development dependencies are absent. Its first Actions attempt
+  (`47847071509`) exposed a missing Linux `-lm` link flag; that was corrected.
+  Retry [`47848102832`](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47848102832)
+  passed C/native preflight, full APK compilation, and
+  `:app:testDebugUnitTest`; the APK artifact upload succeeded.
+* Downloaded `Nuvio-2.0.8-android-debug.apk` (86,976,297 bytes) and verified its
+  ZIP integrity. SHA-256:
+  `f960805cb2ad63fbf1539007f88a1965dbe744d3455ad672ea9d3bf1cb377590`.
+  The Actions artifact is available from the run for 14 days.
+* Recovery commits `e07a641`, `f606c31`, and `b8adba6` are pushed to
+  `recovery/definitive-tv-playback`. Review PR
+  [#2](https://github.com/nerdfxzxl/nuvio-native-legacy/pull/2) targets
+  `feature/official-stream-selector` and remains open, unmerged.
+* Physical TV/phone validation is not performed. No throughput cause or
+  physical acceptance is confirmed; build and tests are not a substitute.
 
 ## Continuing work
 
-1. Keep all edits on `recovery/definitive-tv-playback`; do not merge any
-   experiment branch. Commit and push the Linux link fix and updated handoff.
-2. Manually dispatch `.github/workflows/android-debug.yml` once more. It includes
-   the portable subtitle-preference C regression and the Android JVM recovery
-   tests, and retains the existing ELF, TLS, APK privacy, and dependency
-   checksum gates.
-3. If an APK is produced, record its exact run URL, artifact/hash, and source
-   commit here. Do not call it TV-accepted without the Xiaomi TV and phone
-   checks.
-4. Physical comparison must use identical authorized working/failing sources
+1. Keep further work on `recovery/definitive-tv-playback`; do not merge any
+   experiment branch. Review and update PR #2 without merging automatically.
+2. The successful workflow run, APK artifact and SHA-256 are recorded above;
+   do not repeat the expensive APK build unless a code change requires it.
+3. Physical comparison must use identical authorized working/failing sources
    and settings. Record sanitized first error/stage, time to first frame,
    actual payload bytes/second during active loading, forward buffer,
    rebuffer duration/count, codec/renderer, ARC/HDR/subtitle results, and
    phone smoke results. Do not retain or publish signed URLs or credentials.
-5. If unresolved after these local changes, continue from the logged branch
+4. If unresolved after these local changes, continue from the logged branch
    and source revisions above and obtain a sanitized device trace. Never claim
    upstream parity or physical acceptance from compilation alone.

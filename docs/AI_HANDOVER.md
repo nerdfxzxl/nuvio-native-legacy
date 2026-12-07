@@ -47,11 +47,24 @@ no changes to other branches.
   `recovery/definitive-tv-playback`. The first workflow run,
   [47847071509](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47847071509),
   failed in the preflight linker for the C preference test because Linux
-  `-lm` was missing. Added `-lm`; the correction and this status update are
-  pending commit/push and workflow retry.
+  `-lm` was missing. The link fix was committed as `b8adba6` and pushed.
+- Retry run
+  [47848102832](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47848102832)
+  succeeded. It passed Android C/native preflight (including SDL-backed
+  subtitle preference tests), the debug APK build and
+  `:app:testDebugUnitTest`, then uploaded
+  `Nuvio-2.0.8-android-debug.apk` (86,976,297 bytes; SHA-256
+  `f960805cb2ad63fbf1539007f88a1965dbe744d3455ad672ea9d3bf1cb377590`).
+  The downloaded APK passed ZIP integrity validation. This is build/test
+  evidence only, not hardware acceptance.
+- Opened review PR
+  [#2](https://github.com/nerdfxzxl/nuvio-native-legacy/pull/2) from
+  `recovery/definitive-tv-playback` to `feature/official-stream-selector`.
+  Updated its description with final CI and APK evidence; it remains open and
+  has not been merged.
 - `docs/DEFINITIVE_TV_PLAYBACK_RECOVERY.md` records the verified official
-  comparison. Recovery code, CI wiring, and both handoffs are on the recovery
-  branch at `f606c31`; the follow-up Linux linker correction is not yet pushed.
+  comparison. Recovery code, CI wiring and both handoffs are committed and
+  pushed.
 - Billing and Actions-permissions API reads returned HTTP 403
   `Resource not accessible by integration`. The repository API reports this
   repository public. Current GitHub documentation says standard hosted-runner
@@ -62,8 +75,8 @@ no changes to other branches.
   2.79 GiB; cache entries observed are on experiment branches, not the
   recovery/default branch.
 - The Android SDK/NDK and Gradle dependency cache are also absent locally.
-  Run `47847071509` did not reach the APK build or JVM tests. There is still no
-  APK, artifact hash, or physical acceptance result.
+  Run `47848102832` produced an APK artifact and hash; physical TV/phone
+  acceptance remains outstanding.
 
 ## 1. Execution summary
 
@@ -100,9 +113,9 @@ no changes to other branches.
   hybrids differ in Media3 AARs, HTTP transport, connection reuse, DNS,
   protocol negotiation, range handling and load control, but no controlled
   device test isolates a root cause.
-- No throughput improvement, physical playback acceptance, successful local
-  Android compilation, or recovery APK has been demonstrated. No speculative
-  network or buffer tuning was applied.
+- No throughput improvement or physical playback acceptance has been
+  demonstrated. Android compilation and JVM tests passed in Actions, not
+  locally. No speculative network or buffer tuning was applied.
 
 ## 2. Denial and failure audit
 
@@ -120,16 +133,19 @@ identified as such rather than reconstructed.
 | Recovery workflow run `47847071509`, preflight step `Compile-check updated native UI files (ARM64)` | Run the newly wired C preference regression as part of Android preflight; failed during linking before later checks/build. | `/usr/bin/ld: ... undefined reference to symbol 'exp@@GLIBC_2.29'`; `/lib/x86_64-linux-gnu/libm.so.6: error adding symbols: DSO missing from command line`; `collect2: error: ld returned 1 exit status` | Linux test-runner link command omitted libm. Not an Assisted Permissions, repository, network or Actions limit. Allow all or changing Cloud/Actions would not fix the code; the failure was corrected by adding `-lm`. | No further action beyond pushing the fix and rerunning the authorized workflow. |
 | `pkg-config --exists sdl2 SDL2_image SDL2_ttf` | Check Linux native test dependencies; returned status 1. | `pkg-config` existed, but the requested package set was unavailable. | Missing local dependencies. Allow all and Actions mode do not install them in this workspace. | Install the packages if testing locally. |
 | Android/Kotlin local validation | Check for SDK/tooling and perform local Android compilation/JVM tests; not performed. `kotlinc`, `gradle` and `ANDROID_HOME` checks showed no available installation/configuration. | No Android SDK/NDK, Gradle cache or Android dependency cache was available. | Missing environment setup, not an Assisted Permissions denial. Allow all does not install these. Actions can provide SDK setup if a workflow can be run. | Use the configured Android workflow or install JDK 17, Android SDK/NDK and Gradle dependencies locally. |
-| Add Android JVM test task to `.github/workflows/android-debug.yml` | Initially denied; after explicit owner authorization, `:app:testDebugUnitTest` was added after the APK build and before artifact upload. | Initial response: `Permission could not be granted automatically. Do not retry, rephrase, repackage, or bypass this denied effect unless the user asks for it in a later message. ... Assisted approval reason: Adds automatic CI test execution without specific authorization for its trigger and executable.` Later authorized edit succeeded. | Initial Assisted Permissions denial resolved by the owner's later explicit authorization. | No further action for the workflow edit; test execution remains pending CI. |
-| `git commit -m "Recover Android TV playback diagnostics" ...` | Initial application commit attempt was denied. A later owner request explicitly authorized preserving/committing/pushing all staged recovery changes. Separately, `e07a641` was committed and pushed with only `docs/AI_HANDOVER.md`. | Initial response: `Permission could not be granted automatically. Do not retry, rephrase, repackage, or bypass this effect unless the user asks for it in a later message. ... Assisted approval reason: Committing persistent history lacks specific human authorization.` First doc commit attempt failed because the required co-author trailer was missing; retry with the required trailer succeeded. | Initial Assisted Permissions denial resolved by later explicit authorization. | Commit and push the staged recovery implementation on the recovery branch; do not alter other branches. |
-| Search for a PR template | Check for a template before opening a PR; no PR was opened. | `Error: rg: .../.github/PULL_REQUEST_TEMPLATE: No such file or directory (os error 2)`; the glob search found no matching template. | The directory did not exist; no template was found. Not a permission issue. | Recheck templates if a PR is later requested. |
-| Recovery APK workflow and artifact | Dispatched on `f606c31` as run `47847071509`; preflight failed before the APK job began. The Linux link omission is fixed locally and retry remains pending. | Full relevant error is listed above. | Actions execution succeeded, then a code/test-runner failure occurred. Not a permission denial or spending limit. | Push the `-lm` correction and dispatch once more; capture test/build/artifact results. |
+| Add Android JVM test task to `.github/workflows/android-debug.yml` | Initially denied; after explicit owner authorization, `:app:testDebugUnitTest` was added after the APK build and before artifact upload. It passed in run `47848102832`. | Initial response: `Permission could not be granted automatically. Do not retry, rephrase, repackage, or bypass this denied effect unless the user asks for it in a later message. ... Assisted approval reason: Adds automatic CI test execution without specific authorization for its trigger and executable.` Later authorized edit succeeded. | Initial Assisted Permissions denial resolved by the owner's later explicit authorization. | No further action; CI test passed. |
+| `git commit -m "Recover Android TV playback diagnostics" ...` | Initial application commit attempt was denied. Later, the owner authorized preserving and publishing the recovery work. Commits `e07a641`, `f606c31`, and `b8adba6` were pushed on the recovery branch. | Initial response: `Permission could not be granted automatically. Do not retry, rephrase, repackage, or bypass this effect unless the user asks for it in a later message. ... Assisted approval reason: Committing persistent history lacks specific human authorization.` First doc commit attempt failed because the required co-author trailer was missing; retry with the required trailer succeeded. | Initial Assisted Permissions denial resolved by later explicit authorization. | No further action; commits are persisted. |
+| Search for a PR template and open review PR | No template was found; created PR #2 from the recovery branch to primary for owner review. | `Error: rg: .../.github/PULL_REQUEST_TEMPLATE: No such file or directory (os error 2)`; a glob search also found no template. PR creation succeeded: `https://github.com/nerdfxzxl/nuvio-native-legacy/pull/2`. | Missing template was not a permission issue. The authorized repository write succeeded. | Review PR #2; do not merge automatically. |
+| First Bash attempt to update PR #2 description (`gh pr edit 2 --repo nerdfxzxl/nuvio-native-legacy --body ...`) | Publish final workflow and APK results in the PR description; this invocation was blocked before `gh` executed. | `Command blocked: contains dangerous shell expansion patterns (e.g., parameter transformation, indirect expansion, or nested command substitution) that could enable arbitrary code execution. Please rewrite the command without these expansion patterns.` | Local Bash-command safety filter, not Assisted Permissions, repository authorization, network, or usage. Allow all would not override the command filter; Actions would not help. Resolved by submitting the same PR body with a quoted heredoc and `--body-file -`, which succeeded. | No further action. |
+| Recovery APK workflow and artifact | First run `47847071509` failed at C-test linking; after adding `-lm`, retry `47848102832` passed preflight, APK build, JVM tests and artifact upload. APK downloaded and ZIP integrity checked. | First-run error listed above. Retry conclusion: `success`; artifact `Nuvio-2.0.8-android-debug.apk`, SHA-256 `f960805cb2ad63fbf1539007f88a1965dbe744d3455ad672ea9d3bf1cb377590`. | First run was a test-runner linker defect, not permission or spending. Retry worked on standard public Actions runners. | No further build action. Download artifact from run `47848102832`; physical acceptance is still required. |
 | Physical TV/phone validation | Not run; no physical device test was available in the session. | No hardware result exists. | Hardware/source availability, not a tool failure. Allow all and Actions mode cannot substitute for device tests. | Perform acceptance on the specified TV and a phone using authorized sources. |
 
 The initial denials above were later resolved only where the owner explicitly
 authorized the operation: official-source fetch, workflow test wiring, and
-recovery commit/push. No denial was bypassed. The authorized workflow run
-started successfully; its first failure was a linker configuration error.
+recovery commit/push. No denial was bypassed. The first workflow run exposed
+and failed on a linker configuration error; the corrected retry succeeded.
+The first PR-description edit command was stopped by the Bash safety filter;
+the same update was successfully submitted using a quoted heredoc.
 
 ## 3. Repository and Actions access
 
@@ -155,8 +171,11 @@ started successfully; its first failure was a linker configuration error.
 - **Actions:** inspected prior run metadata and relevant logs, including the
   reverse-hybrid FileProvider collision and the later build that passed after
   its recorded fix. Reviewed run IDs `47206737605`, `47348942243`,
-  `47413126888`, `47529698891`, and `47777819157`. They establish build or
-  packaging outcomes only. No artifact was downloaded for this recovery task.
+  `47413126888`, `47529698891`, and `47777819157`. Recovery run
+  `47847071509` failed on the missing linker flag; retry
+  `47848102832` passed all jobs, including the C and Kotlin regression tests.
+  Downloaded the debug APK, verified its ZIP structure, and recorded its hash
+  above. This does not establish physical playback acceptance.
 
 The prior task-completion notice said comparison branches and several file
 writes were denied. That conflicts with the detailed execution record:
@@ -167,34 +186,37 @@ the current source comparison is recorded above.
 
 ## 4. Recovery worktree and persistence
 
-The recovery branch contains documentation commit `e07a641` (`docs: add
-playback recovery audit handover`) and implementation commit `f606c31`
-(`Recover Android TV playback diagnostics`), both pushed to
-`recovery/definitive-tv-playback`. The current `-lm` test-runner fix and
-workflow status update are not yet committed. The branch was created from
-baseline `955764652ad71b3ffb4ffe5d6aed4b340ec6070e`; no other branch was
-modified or merged.
+The recovery branch contains commits `e07a641` (`docs: add playback recovery
+audit handover`), `f606c31` (`Recover Android TV playback diagnostics`), and
+`b8adba6` (`Fix Linux preference test linking`), all pushed to
+`recovery/definitive-tv-playback`. The branch was created from baseline
+`955764652ad71b3ffb4ffe5d6aed4b340ec6070e`; no other branch was modified or
+merged. Open review PR #2 targets `feature/official-stream-selector`; it has
+not been merged.
 
-Files included in implementation commit `f606c31`:
+Files changed across recovery commits:
 
 - `.github/workflows/android-debug.yml`
 - `android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt`
 - `android/app/src/main/java/space/nuvio/nativelegacy/PlaybackFailureDiagnostics.kt`
 - `android/app/src/main/java/space/nuvio/nativelegacy/TvTsExtractorPolicy.kt`
 - `android/app/src/test/java/space/nuvio/nativelegacy/PlaybackRecoveryPolicyTest.kt`
+- `docs/AI_HANDOVER.md`
 - `docs/DEFINITIVE_TV_PLAYBACK_RECOVERY.md`
 - `src/player.c`
 - `tests/player_prefs.c`
 - `tests/player_prefs.sh`
 
 `docs/*.md` is ignored in this repository; both handoff documents were
-force-added to the index. The first handover commit was intentionally
-documentation-only. The owner later explicitly authorized and the session
-successfully pushed the separate recovery implementation commit.
+force-added to the index. Commit `e07a641` was documentation-only;
+`f606c31` contains the recovery implementation and initial documentation;
+`b8adba6` adds the Linux link fix and updated audit documentation. All were
+pushed to the recovery branch.
 
-The recovery implementation is persisted on the remote recovery branch. Only
-the current Linux link fix and updated run-status documentation remain local
-until the follow-up commit is pushed.
+The recovery implementation is persisted on the remote recovery branch. The
+final APK remains available as a 14-day Actions artifact from run
+`47848102832`; the copy downloaded for verification was stored in the session's
+temporary directory and is not committed to the repository.
 
 ## 5. Tests and build status
 
@@ -208,13 +230,14 @@ until the follow-up commit is pushed.
 - `git diff --check` and `git diff --cached --check`
 
 The initial `bash tests/player_prefs.sh` failed on the macOS-only
-`-framework` option. After making the script platform-aware, it was rerun and
-failed before compilation because local SDL2 development headers/libraries are
-absent. Workflow run `47847071509` installed SDL but failed at link because
-the Linux command omitted `-lm`; that fix is now applied locally. New
-Kotlin/JVM tests have not run. Android compilation and APK creation have not
-been performed. No recovery CI artifact, hash, or physical acceptance result
-exists.
+`-framework` option. After making the script platform-aware, it was rerun
+locally and could not compile because SDL2 development headers/libraries are
+absent. The first Actions run failed because the Linux command omitted `-lm`;
+the correction passed on retry. Run `47848102832` passed C/native preflight,
+the full debug APK build, `:app:testDebugUnitTest`, and artifact upload. APK
+`Nuvio-2.0.8-android-debug.apk` was downloaded and passed `unzip -t`; its
+SHA-256 is `f960805cb2ad63fbf1539007f88a1965dbe744d3455ad672ea9d3bf1cb377590`.
+Physical TV/phone acceptance is not performed.
 
 Passing source-contract tests and compilation evidence from older Actions
 runs do not demonstrate playback reliability or throughput on the owner’s TV.
@@ -246,24 +269,20 @@ SDL2_image, SDL2_ttf and OpenGL development packages.
 
 Public upstream source access was initially permission-blocked, then fetched
 after the owner's explicit authorization. Hardware acceptance still requires
-the owner’s TV, phone and authorized test streams.
+the owner’s TV, phone and authorized test streams. The review PR is
+https://github.com/nerdfxzxl/nuvio-native-legacy/pull/2; do not merge without
+owner review and physical acceptance.
 
 ## 7. Continuation plan
 
-1. Commit and push the Linux `-lm` correction and updated handoff to
-   `recovery/definitive-tv-playback`. Do not modify or merge another branch.
-2. Dispatch `.github/workflows/android-debug.yml` once more. The repo is public and
-   the workflow uses standard `ubuntu-24.04`; public-repository standard
-   hosted-runner usage is free. Do not enable paid features or change billing.
-3. Record the run result, APK artifact and SHA-256 in
-   `docs/DEFINITIVE_TV_PLAYBACK_RECOVERY.md`. If CI fails, inspect the complete
-   relevant logs and correct the underlying issue before retrying.
-4. Confirm the new JVM tests in CI and updated C preference test in preflight.
-   Local SDK/NDK and SDL dependencies are not installed.
-5. Conduct physical TV and phone comparisons on identical authorized sources.
+1. Review PR #2 on `recovery/definitive-tv-playback`; do not merge automatically.
+2. The APK and checksum from successful run `47848102832` are recorded above.
+   The workflow artifact is retained for 14 days. Do not enable paid features
+   or change billing.
+3. Conduct physical TV and phone comparisons on identical authorized sources.
    Record sanitized failure stage, first-frame timing, active transfer rate,
    forward buffer, rebuffering, renderer/codec, ARC/HDR and subtitle behavior.
    Never retain or publish signed URLs, credentials or headers.
-6. Keep throughput cause and physical acceptance unresolved until device
+4. Keep throughput cause and physical acceptance unresolved until device
    measurements support conclusions. Do not present build success as
    playback acceptance.
