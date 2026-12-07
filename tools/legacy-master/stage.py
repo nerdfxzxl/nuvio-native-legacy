@@ -283,6 +283,20 @@ def modularize(legacy, root):
     native_app.set(A + "label", "Nuvio Legacy Master")
     native_app.set(A + "networkSecurityConfig", "@xml/network_security_config")
     native_app.set(A + "supportsRtl", "true")
+    # Android merges providers by class name, not authorities. Keep distinct
+    # FileProvider subclasses so the two authorities and their independent
+    # path policies survive manifest merging without a tools:replace override.
+    native_providers = [node for node in native_app.findall("provider")
+                        if node.get(A + "name") == "androidx.core.content.FileProvider"]
+    assert len(native_providers) == 1, "Unexpected Legacy FileProvider layout"
+    native_provider = native_providers[0]
+    assert native_provider.get(A + "authorities") == "${applicationId}.atualizacao"
+    native_provider.set(A + "name", "space.nuvio.nativelegacy.LegacyUpdateFileProvider")
+    provider_class = main / "java/space/nuvio/nativelegacy/LegacyUpdateFileProvider.kt"
+    provider_class.write_text(
+        "package space.nuvio.nativelegacy\n\n"
+        "class LegacyUpdateFileProvider : androidx.core.content.FileProvider()\n",
+        encoding="utf-8")
     (main / "AndroidManifest.xml").write_text(ET.tostring(native_manifest, encoding="unicode"), encoding="utf-8")
     lib_manifest = ET.parse(libmain / "AndroidManifest.xml").getroot()
     lib_app = lib_manifest.find("application")
@@ -293,6 +307,12 @@ def modularize(legacy, root):
             element.tag == "service" and element.get(A + "name", "").endswith("TvChannelRefreshJobService")
         ):
             lib_app.remove(element)
+    official_providers = [node for node in lib_app.findall("provider")
+                          if node.get(A + "name") == "androidx.core.content.FileProvider"]
+    assert len(official_providers) == 1
+    assert official_providers[0].get(A + "authorities") == "${applicationId}.fileprovider"
+    assert native_provider.get(A + "name") != official_providers[0].get(A + "name")
+    assert native_provider.get(A + "authorities") != official_providers[0].get(A + "authorities")
     ET.SubElement(lib_app, "activity", {
         A + "name": "com.nuvio.tv.LegacyMasterPlayerActivity",
         A + "exported": "false",

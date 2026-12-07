@@ -58,6 +58,23 @@ check(any(c.get(A+"name") == "com.nuvio.tv.LegacyMasterPlayerActivity" and c.get
           for c in app.findall("activity")), "Missing private official player Activity")
 check(not any(c.get(A+"name") in {"com.nuvio.tv.MainActivity", ".MainActivity"}
               for c in app.findall("activity")), "Official home must not be registered")
+# Both FileProvider paths must survive merging; replacing one would break
+# either Legacy's update sharing or official player support file sharing.
+providers = {p.get(A+"authorities"): p for p in app.findall("provider")}
+for suffix, cls, expected in (
+    (".atualizacao", "space.nuvio.nativelegacy.LegacyUpdateFileProvider", "hybrid_caminhos_atualizacao"),
+    (".fileprovider", "androidx.core.content.FileProvider", "file_paths"),
+):
+    authority = root.get("package") + suffix
+    provider = providers.get(authority)
+    check(provider is not None, f"Missing provider: {authority}")
+    if provider is not None:
+        check(provider.get(A+"name") == cls, f"Wrong provider class: {authority}")
+        check(provider.get(A+"exported") == "false", f"Provider must not be exported: {authority}")
+        check(provider.get(A+"grantUriPermissions") == "true", f"Missing URI grants: {authority}")
+        metadata = [n for n in provider.findall("meta-data")
+                    if n.get(A+"name") == "android.support.FILE_PROVIDER_PATHS"]
+        check(len(metadata) == 1, f"Missing file-path metadata: {authority}")
 if errors:
     raise SystemExit(f"APK verification failed: {len(errors)} check(s)")
 print("PASS: Legacy application/launcher, private official player, ARM-only package, exact rebuilt native UI and artwork.")
