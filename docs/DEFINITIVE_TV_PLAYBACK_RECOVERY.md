@@ -171,10 +171,11 @@ physical playback.
 ## Upstream-style transport A/B continuation
 
 The owner requested an in-app Legacy/upstream-style transport selector before
-physical acceptance. These changes remain on
-`recovery/definitive-tv-playback`, initially based on `927b8ea`; see
-`docs/AI_HANDOVER.md` for the detailed execution/failure audit and latest
-checkpoint.
+physical acceptance. These changes were committed and pushed to
+`recovery/definitive-tv-playback` as `9aaba46`, based on `927b8ea`. Android
+workflow [47862345098](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47862345098)
+is running; see `docs/AI_HANDOVER.md` for the detailed execution/failure
+audit and latest checkpoint.
 
 * The append-only, device-local selector defaults to Legacy. The upstream
   style is used only for Android TV progressive HTTP(S); phones, limited
@@ -264,7 +265,7 @@ checkpoint.
   usable on Linux and added it to Android preflight.
 * Added `:app:testDebugUnitTest` to the Android workflow after the APK build so
   `PlaybackRecoveryPolicyTest` runs before artifact upload.
-* Current uncommitted continuation adds a device-local upstream-style
+* Commit `9aaba46` adds a device-local upstream-style
   transport mode, conservative upstream-compatible load thresholds,
   conditional pooled OkHttp transport, actual-transfer metrics, and focused
   policy/MockWebServer tests. It also updates the CI preflight source
@@ -289,18 +290,19 @@ checkpoint.
   [#2](https://github.com/nerdfxzxl/nuvio-native-legacy/pull/2) targets
   `feature/official-stream-selector` and remains open, unmerged.
 * The previous successful APK run does not contain the new A/B transport.
-  Physical TV/phone validation is not performed. No throughput cause or
-  physical acceptance is confirmed; build and tests are not a substitute.
+  Workflow `47862345098` is in progress; its build/test outcome and artifact
+  hash are not yet known. Physical TV/phone validation is not performed. No
+  throughput cause or physical acceptance is confirmed; build and tests are
+  not a substitute.
 
 ## Continuing work
 
 1. Keep further work on `recovery/definitive-tv-playback`; do not merge any
    experiment branch. Review and update PR #2 without merging automatically.
 2. The successful prior workflow run and APK hash are recorded above, but
-   that APK predates the new transport. Commit/push the current recovery
-   changes, run the authorized Android workflow once, inspect logs, and
-   record the new artifact hash and link. Do not trigger repeated full builds
-   to discover individual compile errors.
+   that APK predates the new transport. Inspect run `47862345098`, record its
+   test/build result and artifact hash, and do not trigger repeated full
+   builds to discover individual compile errors.
 3. Physical comparison must use identical authorized working/failing sources
    and settings. Record sanitized first error/stage, time to first frame,
    actual payload bytes/second during active loading, forward buffer,

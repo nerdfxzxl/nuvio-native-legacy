@@ -80,10 +80,12 @@ no changes to other branches.
 
 ## Current upstream-style transport A/B continuation (2026-12-07)
 
-This section records the later transport work requested after APK #160. All
-implementation changes below are currently uncommitted on
-`recovery/definitive-tv-playback`, based on `927b8ea`. Do not treat this build
-as physically accepted or as a confirmed throughput fix.
+This section records the later transport work requested after APK #160. The
+implementation is committed and pushed on `recovery/definitive-tv-playback`
+as `9aaba46`, based on `927b8ea`. Workflow
+[47862345098](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47862345098)
+is running; no result or new APK is available yet. Do not treat this build as
+physically accepted or as a confirmed throughput fix.
 
 ### Official-source comparison
 
@@ -184,9 +186,10 @@ The read-only `readonly/NuvioTV/dev` ref was inspected at
   row handling); this was not added to CI.
 - The prior passing APK remains run `47848102832`; no newer APK exists yet.
   The focused transport tests, full Android-card Gradle suite, full debug APK
-  build and `:app:testDebugUnitTest` still need a single authorized Actions
-  run after commit/push. Inspect all logs, download the final APK, and record
-  its SHA-256 and run link here.
+  build and `:app:testDebugUnitTest` are running in
+  [47862345098](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47862345098).
+  Inspect all logs, download the final APK, and record its SHA-256 and run
+  link here after the run completes.
 - No local or CI result can prove network improvement. Install the same APK
   on the target TV and phone; compare both selector modes using the same
   stream, measuring startup/rebuffering, transfer throughput, range/reuse
