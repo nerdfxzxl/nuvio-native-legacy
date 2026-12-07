@@ -1,0 +1,62 @@
+name: One-time Reborn client configuration migration
+
+on:
+  push:
+    branches: [maintenance/reborn-client-migration]
+    paths: ['.github/workflows/reborn-client-migration.yml']
+
+permissions: {}
+
+jobs:
+  migrate:
+    if: github.repository == 'nerdfxzxl/nuvio-native-legacy' && github.ref == 'refs/heads/maintenance/reborn-client-migration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate and transfer authorized client settings
+        env:
+          GH_TOKEN: ${{ secrets.REBORN_MIGRATION_TOKEN }}
+          NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
+          NUVIO_SUPABASE_ANON_KEY: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
+          TV_LOGIN_WEB_BASE_URL: ${{ secrets.TV_LOGIN_WEB_BASE_URL }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, sys, json, base64
+          from urllib.parse import urlsplit
+          names = ("GH_TOKEN", "NUVIO_SUPABASE_URL", "NUVIO_SUPABASE_ANON_KEY", "TV_LOGIN_WEB_BASE_URL")
+          for name in names:
+              if not os.environ.get(name, "").strip():
+                  sys.exit("Missing required configuration: " + name)
+          for name in ("NUVIO_SUPABASE_URL", "TV_LOGIN_WEB_BASE_URL"):
+              url = urlsplit(os.environ[name])
+              if url.scheme != "https" or not url.hostname or url.username or url.password:
+                  sys.exit("Invalid HTTPS client URL: " + name)
+          key = os.environ["NUVIO_SUPABASE_ANON_KEY"]
+          if not key.startswith("sb_publishable_"):
+              try:
+                  parts = key.split(".")
+                  if len(parts) != 3:
+                      raise ValueError()
+                  payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+                  if payload.get("role") != "anon":
+                      raise ValueError()
+              except Exception:
+                  sys.exit("Refusing migration: key is not a recognized publishable/anon client key.")
+          print("Required client settings present and client key type recognized.")
+          PY
+          target=nerdfxzxl/NuvioTV
+          existing="$(gh secret list --repo "$target" --json name --jq '.[].name')"
+          for name in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY TV_LOGIN_WEB_BASE_URL; do
+            if grep -Fxq "$name" <<< "$existing"; then
+              echo "Already configured; preserving existing $name"
+            else
+              printf '%s' "${!name}" | gh secret set "$name" --repo "$target"
+              echo "Configured $name in the destination repository."
+            fi
+          done
+          final="$(gh secret list --repo "$target" --json name --jq '.[].name')"
+          for name in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY TV_LOGIN_WEB_BASE_URL; do
+            grep -Fxq "$name" <<< "$final" || { echo "Missing destination setting: $name"; exit 1; }
+          done
+          echo "All three destination secret names verified. No secret values exported to logs or artifacts."
