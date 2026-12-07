@@ -146,7 +146,9 @@ the following implementation differences in the active ExoPlayer path:
 These are source-confirmed differences, not experimentally isolated
 throughput causes. In particular, the direct-player hybrid already included
 substantial transport changes yet was still reported slow on the TV. No
-network or buffer change is justified without sanitized device measurements.
+change was justified at the end of source comparison alone. The subsequent
+opt-in A/B work below is a controlled comparison, not a confirmed throughput
+fix or proof of root cause.
 
 ### Other hybrid experiments
 
@@ -165,6 +167,51 @@ hybrid. Its failed build 47688196517 was a manifest collision between two
 FileProvider authorities and paths resources; commit `f7e847f` separates the
 Legacy provider, and build 47777819157 succeeds. Neither build establishes
 physical playback.
+
+## Upstream-style transport A/B continuation
+
+The owner requested an in-app Legacy/upstream-style transport selector before
+physical acceptance. These changes remain on
+`recovery/definitive-tv-playback`, initially based on `927b8ea`; see
+`docs/AI_HANDOVER.md` for the detailed execution/failure audit and latest
+checkpoint.
+
+* The append-only, device-local selector defaults to Legacy. The upstream
+  style is used only for Android TV progressive HTTP(S); phones, limited
+  playback, HLS/DASH and non-HTTP streams remain on Legacy. The setting is
+  snapshotted for the next player open.
+* The selected TV path uses Media3's OkHttp DataSource and DataSpec-generated
+  ranges, a shared pooled OkHttp client, IPv4-first DNS, TCP_NODELAY,
+  HTTP/1.1, normal redirects/retries, 15-second timeouts, conditional receive
+  window handling, and official-style one-time browser User-Agent retry on
+  403/428. Provider Range is not copied; authorization and other non-empty
+  provider headers are retained. The transport does not log URLs or headers.
+* Upstream timing is 15s/45s min/max, 5s initial and 3s rebuffer. The byte
+  target is capped at 50 MiB and never raised above Legacy's device allocation;
+  the existing parallel-memory reservation remains in place. The receive
+  window is conditional, not a blanket buffer increase.
+* Per-session diagnostics expose transfer/call counts, active calls,
+  connection reuse, ranges/Content-Range, redirects, failures, status and
+  protocol, allocator usage, and actual serial payload bytes. Origin data is
+  limited to sanitized scheme/host/port; signed paths, query strings and
+  authentication headers are not logged.
+* The official HTTP/2-on-403 retry is not copied because Legacy currently
+  flattens provider headers and does not preserve the `proxyHeaders`
+  provenance that gates the upstream retry. The official trust-all TLS
+  fallback is explicitly excluded. System TLS and hostname verification
+  remain enabled.
+* Kotlin policy and MockWebServer regression tests cover mode gates, byte/time
+  caps, redirects, Media3 range behavior, header retention/filtering,
+  connection reuse, User-Agent fallback, transfer measurement, origin
+  sanitization, and receive-window decision thresholds. The Android workflow
+  preflight now runs these tests and the updated P2 source contract.
+* Local source/localization checks pass. The local Android-card test and APK
+  build remain unverified: the only installed Java is Temurin 27.0.1.1, which
+  the Gradle/Kotlin toolchain rejects; `ANDROID_HOME` and an SDK are absent.
+  Native SDL tests also need SDL2 development headers, and the P5 Kotlin tests
+  need `kotlinc`. The configured Actions workflow is the viable compile/test
+  environment. No new APK or physical TV/phone result exists at this
+  checkpoint.
 
 ## Verified defects, hypotheses, and guardrails
 
@@ -186,8 +233,10 @@ physical playback.
   contention, or decoder selection dominates. No sanitized error trace,
   first-frame timing, or per-stage physical transfer sample was supplied.
 * **Not established:** any physical improvement from branch compilation,
-  local HTTP fixtures, or source comparison. No network parameter or buffer
-  size is being raised based only on the reported 20/100 Mbps figures.
+  local HTTP fixtures, or source comparison. The A/B transport has not been
+  run in CI or on hardware yet. No unconditional socket tuning or increase
+  above the current device-specific load-control budget is based on the
+  reported 20/100 Mbps figures.
 * The recovery adds a bounded failure-stage summary (source/extractor,
   selection, renderer, first frame, or active playback) with playback state,
   track count, video MIME, first-frame status, forward buffer, transferred
@@ -215,6 +264,11 @@ physical playback.
   usable on Linux and added it to Android preflight.
 * Added `:app:testDebugUnitTest` to the Android workflow after the APK build so
   `PlaybackRecoveryPolicyTest` runs before artifact upload.
+* Current uncommitted continuation adds a device-local upstream-style
+  transport mode, conservative upstream-compatible load thresholds,
+  conditional pooled OkHttp transport, actual-transfer metrics, and focused
+  policy/MockWebServer tests. It also updates the CI preflight source
+  contracts. This does not transplant the NuvioTV application or its UI.
 * Source investigation and CI history are complete. No Android SDK, Android
   NDK, Gradle cache, or Android dependency cache is installed locally, so the
   build ran in GitHub Actions.
@@ -234,15 +288,19 @@ physical playback.
   `recovery/definitive-tv-playback`. Review PR
   [#2](https://github.com/nerdfxzxl/nuvio-native-legacy/pull/2) targets
   `feature/official-stream-selector` and remains open, unmerged.
-* Physical TV/phone validation is not performed. No throughput cause or
+* The previous successful APK run does not contain the new A/B transport.
+  Physical TV/phone validation is not performed. No throughput cause or
   physical acceptance is confirmed; build and tests are not a substitute.
 
 ## Continuing work
 
 1. Keep further work on `recovery/definitive-tv-playback`; do not merge any
    experiment branch. Review and update PR #2 without merging automatically.
-2. The successful workflow run, APK artifact and SHA-256 are recorded above;
-   do not repeat the expensive APK build unless a code change requires it.
+2. The successful prior workflow run and APK hash are recorded above, but
+   that APK predates the new transport. Commit/push the current recovery
+   changes, run the authorized Android workflow once, inspect logs, and
+   record the new artifact hash and link. Do not trigger repeated full builds
+   to discover individual compile errors.
 3. Physical comparison must use identical authorized working/failing sources
    and settings. Record sanitized first error/stage, time to first frame,
    actual payload bytes/second during active loading, forward buffer,

@@ -9,6 +9,8 @@ val appMain = file("../../android/app/src/main")
 val prepareRenderer by tasks.registering(Sync::class) {
     from(appMain) {
         include("java/**/ParaleloDataSource.kt", "java/**/PassivoMedidor.kt", "java/**/StartupMediaGuard.kt")
+        include("java/**/PlaybackTransportPolicy.kt", "java/**/UpstreamPlaybackHttp.kt")
+        include("java/**/HttpTransferCounter.kt")
         include("java/**/StreamCardText.kt", "res/font/selector_inter.ttf", "res/values/strings.xml")
     }
     into(layout.buildDirectory.dir("renderer"))
@@ -29,10 +31,13 @@ android {
 tasks.named("preBuild") { dependsOn(prepareRenderer) }
 dependencies {
     implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("androidx.media3:media3-datasource-okhttp:1.8.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }
 
 tasks.withType<Test>().configureEach {

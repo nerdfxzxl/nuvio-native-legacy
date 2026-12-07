@@ -5409,6 +5409,7 @@
   T("Trakt · perfil público", "Trakt · javni profil"),
   T("Trakt, Simkl e Letterboxd viram uma pessoa só, sem amigo repetido. No painel Social, as abas ficam ao lado do título: Amigos, Atividade e Agenda.", "Trakt, Simkl i Letterboxd postaju jedna osoba, bez ponovljenih prijatelja. Na tabli Social kartice su pored naslova: Prijatelji, Aktivnost i Raspored."),
   T("Transição do destaque", "Prelaz istaknutog"),
+  T("Transporte HTTP", "HTTP prenos"),
   T("Traz de volta o painel de diagnóstico do navegador, que fica fora do app.", "Vraća dijagnostički panel pregledača, koji živi izvan aplikacije."),
   T("Trilha", "Muzika"),
   T("Trilha original · Prévias de áudio", "Originalna muzika · Audio isečci"),

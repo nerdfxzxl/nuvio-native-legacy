@@ -31,6 +31,7 @@ p2p = source("src/p2pmotor.c")
 p2ph = source("src/p2pmotor.h")
 p2pabi = source("src/p2pmotor_motor.c")
 kotlin = source("android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt")
+transfer_counter = source("android/app/src/main/java/space/nuvio/nativelegacy/HttpTransferCounter.kt")
 native = source("src/video_android.c")
 cinema = player.split("static void desenharCinema(", 1)[1].split("static void ", 1)[0]
 
@@ -92,17 +93,23 @@ require("P2P has real measured bytes, but NO guessed playable readiness percent"
         "0..100% readiness percentage" in player,
         "Never turn them or total torrent payload bytes into a guessed %" in p2ph)
 require("HTTP measured payload from Media3 actual transfer events",
-        "onBytesTransferred(source: DataSource" in kotlin,
-        "lidos.addAndGet(bytesTransferred.toLong())" in kotlin)
+        "override fun onBytesTransferred(" in transfer_counter,
+        "lidos.addAndGet(bytesTransferred.toLong())" in transfer_counter)
 require("HLS/DASH/serial fallback is not double-counted with parallel",
-        "source !is ParaleloDataSource" in kotlin,
+        "source !is ParaleloDataSource" in transfer_counter,
         "if (e.usado) e.bytes.get() + serial.coerceAtLeast(0) else serial" in kotlin)
 require("live playlist revalidation and resource lifecycle accounted",
         "r.contadorHttp.medir(DefaultHttpDataSource.Factory()" in kotlin,
-        "val contadorHttp = ContadorHttp()" in kotlin)
+        "val contadorHttp = HttpTransferCounter(medidor)" in kotlin)
+require("serial socket bytes feed the privacy-safe active throughput meter",
+        "medidor.inicio(tokenMedidor)" in transfer_counter,
+        "medidor.bytes(tokenMedidor, origin, bytesTransferred)" in transfer_counter,
+        "PassivoMedidor.origemDe" in transfer_counter,
+        "origin = origemAtual.get()" in transfer_counter)
 require("audio stays silent until first stable rendered video frame",
         "somLiberado = false" in kotlin,
-        "player?.volume = if (somLiberado) volumeRequisitado else 0f" in kotlin,
+        "player?.volume = if (somLiberado && !videoOutputFailed && afrGate == null &&" in kotlin,
+        "recursosAtuais?.routeFailed != true) volumeRequisitado else 0f" in kotlin,
         "ev(EV_SUPERFICIE_ESTAVEL)" in kotlin,
         "liberarSom() // audio-only" in kotlin or
         "liberarSom() // no video plane exists to synchronize with" in kotlin)

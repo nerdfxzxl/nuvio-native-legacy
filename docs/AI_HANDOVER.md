@@ -78,6 +78,121 @@ no changes to other branches.
   Run `47848102832` produced an APK artifact and hash; physical TV/phone
   acceptance remains outstanding.
 
+## Current upstream-style transport A/B continuation (2026-12-07)
+
+This section records the later transport work requested after APK #160. All
+implementation changes below are currently uncommitted on
+`recovery/definitive-tv-playback`, based on `927b8ea`. Do not treat this build
+as physically accepted or as a confirmed throughput fix.
+
+### Official-source comparison
+
+The read-only `readonly/NuvioTV/dev` ref was inspected at
+`100632ba5e4240ee6336ac387fb3db362dab6a4e`. Relevant source includes
+`PlayerPlaybackNetworking.kt`, `PlaybackSocketFactory.kt`,
+`PlayerMediaSourceFactory.kt`, `PlayerSettingsDataStore.kt`,
+`BitrateAwareLoadControl.kt`, and `NuvioExoPlayerPerformanceHelper.kt`.
+
+- Official playback uses OkHttp 4.12, an HTTP/1.1 client, a dispatcher capped
+  at 64 requests / 32 per host, 15-second connect/read/write timeouts, normal
+  TLS verification, redirect following, and retry-on-connection-failure.
+  The performance helper retains a process-shared 32-idle-connection pool
+  for three minutes. The exact standalone app engine and settings used in the
+  owner's comparison were not captured.
+- The official socket factory prioritizes IPv4, enables TCP_NODELAY, and asks
+  for an 8-MiB receive buffer only when the granted size is above the
+  `/proc/sys/net/ipv4/tcp_rmem` maximum, or at least 16 MiB when that ceiling
+  cannot be read. This is conditional; it is not a blanket buffer increase.
+- The official browser-style User-Agent can be retried once as
+  `NuvioPlayer/1.0` on HTTP 403/428. A successful host is remembered in
+  memory. The official playback client also has a narrow HTTP/2-on-403 path
+  for HTTPS requests known to carry add-on `proxyHeaders`.
+- The official saved load-control defaults are 15s minimum, 45s maximum, 5s
+  initial playback and 3s after rebuffer, with a default target of 50 MiB.
+  The separate performance helper can use a larger default memory target
+  (175 MiB) and custom allocation policies; it is not equivalent to the
+  saved default. No owner-specific standalone settings were available.
+- Legacy uses `ParaleloDataSource` for progressive streams with up to four
+  explicit range connections and 4-MiB chunks. That source, buffering,
+  transport, and resource lifecycle differ from Media3's serial HTTP data
+  source. Those source differences do not by themselves establish a root
+  cause for the TV throughput gap.
+
+### Changes in this continuation
+
+- Added a device-local, default-Legacy selector under Android HTTP settings:
+  `Legacy` or `Upstream-style`. Its persisted index is append-only. A choice
+  is snapshotted for the next player open; no existing native UI/player
+  transplant was made.
+- Upstream-style is eligible only for Android TV progressive HTTP(S). Phone
+  playback, limited sessions, adaptive HLS/DASH and non-HTTP sources remain
+  on the Legacy path. Media3 owns range generation; provider `Range` and
+  `User-Agent` properties are handled separately, while other non-empty
+  provider headers are retained.
+- Added pooled OkHttp transport, IPv4-first DNS, TCP_NODELAY, conditional
+  receive-window handling, 15-second timeouts, HTTP/1.1, redirect/retry
+  behavior, and the bounded official-style 403/428 browser User-Agent retry.
+  Standard platform TLS/hostname verification remains enabled. The
+  trust-all TLS fallback is intentionally excluded.
+- Added official timing thresholds to upstream-style mode while capping
+  `targetBufferBytes` at 50 MiB and never raising the device-specific Legacy
+  allocation. The existing memory planner still accounts for parallel
+  reservation, so upstream mode does not silently spend that reserved memory.
+- Added per-session transport diagnostics for calls/active calls, socket
+  connects and pool reuse, range intents and `Content-Range`, redirects,
+  failures, status/protocol and sanitized origin, plus actual serial-transfer
+  payload bytes feeding the existing passive meter. No full URL, credentials
+  or request headers are logged. Source URI parsing is cached per transfer to
+  avoid repeated URL allocations on each byte callback.
+- The official HTTP/2-on-403 retry is not implemented. Legacy currently
+  flattens provider headers and does not preserve the official distinction
+  between `proxyHeaders` and ordinary authorization headers; applying HTTP/2
+  retries to all 403s would be speculative. The TLS verification fallback is
+  also deliberately not copied.
+- Added transport policy and MockWebServer regression tests for mode gating,
+  load thresholds/byte caps, range handling, redirects, header filtering,
+  connection reuse, User-Agent fallback, transfer accounting, sanitized
+  origin, and receive-window decision thresholds. Updated the older P2 source
+  contract for the extracted transfer counter/audio gate and added it to
+  Android preflight.
+
+### Validation and remaining work
+
+- Passed locally: `python3 tests/playback_p2_source_contract.py`,
+  `python3 tests/http_transport_config.py`, `python3 tools/idiomas.py`
+  (6,372 entries x 29 locales), and `git diff --check`.
+- Also passed locally: recovery source contracts 146/147/149, player panel
+  contract 131, `bash tests/audioescolha.sh`, and
+  `bash -n tools/android.sh tools/android/preflight-c.sh`. The player-info
+  source assertions ran, but its compiled budget test stopped at missing
+  `SDL2/SDL.h`.
+- Additional local blockers: `bash tests/p5_audio_fidelity.sh`,
+  `bash tests/p5_audio_route.sh`, and `bash tests/p5_hdr_policy.sh` each stop
+  at `kotlinc: command not found`. No result is claimed for those Kotlin
+  checks.
+- Android-card unit tests and APK compilation have not passed locally. The
+  prior command
+  `android/gradlew -p tests/android-card -Pandroid.useAndroidX=true testDebugUnitTest`
+  stopped before test compilation because local Temurin Java is `27.0.1.1`
+  (the bundled Kotlin/Gradle toolchain cannot parse that version), and the
+  local Android SDK is not configured. Generated local Gradle metadata was
+  removed. The Actions runner uses JDK 17 and provisions Android SDK/NDK.
+- `bash tests/player_prefs.sh` could not compile locally because SDL2,
+  SDL2_image and SDL2_ttf development packages are absent. The authorized
+  Android preflight installs them. `tests/ajustes_secoes.sh` also failed in
+  its conditional-platform parsing (duplicate `AJ_BUFFER` / platform-guarded
+  row handling); this was not added to CI.
+- The prior passing APK remains run `47848102832`; no newer APK exists yet.
+  The focused transport tests, full Android-card Gradle suite, full debug APK
+  build and `:app:testDebugUnitTest` still need a single authorized Actions
+  run after commit/push. Inspect all logs, download the final APK, and record
+  its SHA-256 and run link here.
+- No local or CI result can prove network improvement. Install the same APK
+  on the target TV and phone; compare both selector modes using the same
+  stream, measuring startup/rebuffering, transfer throughput, range/reuse
+  counters, and data consumed on failures. Keep phone mode on Legacy for
+  this test. Report outcomes without URL/header contents. Do not merge PR #2.
+
 ## 1. Execution summary
 
 ### Completed
@@ -141,6 +256,13 @@ identified as such rather than reconstructed.
 | Two later broad `apply_patch` handoff updates | Refresh status and summary sections; expected text did not match the live documents, so those patch attempts failed and were replaced by smaller targeted edits. | `Failed to apply patch: Error: Failed to find expected lines in .../docs/AI_HANDOVER.md` (including mismatches around the continuation status and APK persistence text). | Patch-context mismatch, not permissions or repository access. Targeted edits succeeded afterward. Allow all or Actions mode would not help. | No further action. |
 | First GitHub Contents API verification (`gh api repos/.../contents/docs/AI_HANDOVER.md -f ref=recovery/definitive-tv-playback`) | Confirm the final report was visible on the pushed branch; this request returned 404. | `{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}` and `gh: Not Found (HTTP 404)`. | The request form did not resolve the file on the selected ref; exact API parameter behavior was not established. Repeating with an explicit URL query string for `ref` succeeded for both handoff files. Not an access denial. Allow all and Actions mode were unnecessary. | No further action; both files are verified at the recovery ref. |
 | Recovery APK workflow and artifact | First run `47847071509` failed at C-test linking; after adding `-lm`, retry `47848102832` passed preflight, APK build, JVM tests and artifact upload. APK downloaded and ZIP integrity checked. | First-run error listed above. Retry conclusion: `success`; artifact `Nuvio-2.0.8-android-debug.apk`, SHA-256 `f960805cb2ad63fbf1539007f88a1965dbe744d3455ad672ea9d3bf1cb377590`. | First run was a test-runner linker defect, not permission or spending. Retry worked on standard public Actions runners. | No further build action. Download artifact from run `47848102832`; physical acceptance is still required. |
+| Initial official-source search `git grep ... refs/remotes/official/dev` | Locate HTTP and load-control configuration; failed because the fetched ref is named `readonly/NuvioTV/dev`. The search was rerun successfully against that ref. | `fatal: unable to resolve revision: refs/remotes/official/dev` | Incorrect local ref name, not network or permission. Allow all and Actions mode are irrelevant. | No action; the correct read-only ref was used for subsequent comparisons. |
+| First combined `functions.apply_patch` updating the source contract | Update counter contract, add passive-meter assertions, and tighten the setting regex; only the transport helper hunk applied before the source-contract context mismatch stopped the remaining hunks. | `Failed while applying Update File: tests/playback_p2_source_contract.py: Error: Failed to find expected lines ... Remaining hunks were not attempted.` | Stale patch context after earlier edits. Not a permission failure. Allow all/Actions would not fix the mismatch. | Re-read the current files and applied the remaining changes separately. |
+| Initial `python3 tests/playback_p2_source_contract.py` runs | Check P2 and HTTP transfer contracts; initially failed on obsolete text assertions for the extracted counter and strengthened audio gate. Updated assertions then passed. | First: `P2 SOURCE FAIL: HTTP measured payload from Media3 actual transfer events`; next: `P2 SOURCE FAIL: audio stays silent until first stable rendered video frame`. Final run: `P2 SOURCE CONTRACTS: PASS`. | Stale source-contract expectations, not an application regression. Allow all and Actions mode were not relevant. | No action; contract updated for the current implementation and included in preflight. |
+| `python3 tests/physical_recovery_146.py && python3 tests/physical_recovery_147.py && python3 tests/physical_recovery_149.py && python3 tests/player_panel_131_contract.py && python3 tests/player_info_142.py` | Run source/native regression contracts. The first four commands passed; the last source checks passed but its compiled test failed before execution. | `fatal error: SDL2/SDL.h: No such file or directory`; Python reported `CalledProcessError` for the `cc ...` command. | Missing local SDL2 development headers, not source-test failure or permission. Allow all does not add packages; Android Actions preflight installs them. | Run in the configured Actions preflight or install SDL2 development packages locally. |
+| `bash tests/p5_audio_fidelity.sh` | Check audio fidelity regressions; did not start test compilation. | `tests/p5_audio_fidelity.sh: line 7: kotlinc: command not found` | Missing local Kotlin compiler. Allow all does not install it; Actions has the project toolchain environment. | Run in Actions or install the required Kotlin compiler locally. |
+| `bash tests/p5_audio_route.sh` | Check audio route regressions; did not start test compilation. | `tests/p5_audio_route.sh: line 7: kotlinc: command not found` | Missing local Kotlin compiler. Allow all does not install it; Actions has the project toolchain environment. | Run in Actions or install the required Kotlin compiler locally. |
+| `bash tests/p5_hdr_policy.sh` | Check HDR policy regressions; did not start test compilation. | `tests/p5_hdr_policy.sh: line 6: kotlinc: command not found` | Missing local Kotlin compiler. Allow all does not install it; Actions has the project toolchain environment. | Run in Actions or install the required Kotlin compiler locally. |
 | Physical TV/phone validation | Not run; no physical device test was available in the session. | No hardware result exists. | Hardware/source availability, not a tool failure. Allow all and Actions mode cannot substitute for device tests. | Perform acceptance on the specified TV and a phone using authorized sources. |
 
 The initial denials above were later resolved only where the owner explicitly
