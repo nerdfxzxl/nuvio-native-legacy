@@ -44,6 +44,10 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "escrever")) {
     player_abrir(0, NULL);   // le o arquivo (ainda nao existe: fica no padrao)
     VideoLegendaEstilo *e = player_leg_estilo();
+    if (e->borda != 0 || player_leg_estilo_padrao()->borda != 0) {
+      fprintf(stderr, "FALHOU: contorno da legenda deve vir desligado por padrao\n");
+      return 1;
+    }
     e->cor = 3;          // azul (VIDEO_LEG_CORES: white,yellow,green,blue,...)
     e->borda = 2;         // sombra
     e->tamanho = 150;
@@ -53,7 +57,7 @@ int main(int argc, char **argv) {
   }
 
   if (!strcmp(argv[1], "ler")) {
-    // PROCESSO NOVO: legEstilo volta ao valor de fabrica (120,0,0,3,1,0,0,..)
+    // PROCESSO NOVO: estilo volta ao padrao; a escolha manual deve sobreviver.
     // ate prefsLer() rodar dentro de player_abrir.
     player_abrir(0, NULL);
     VideoLegendaEstilo *e = player_leg_estilo();
@@ -99,6 +103,31 @@ int main(int argc, char **argv) {
     return 0;
   }
 
-  fprintf(stderr, "uso: %s escrever|ler|migrar|migrado\n", argv[0]);
+  if (!strcmp(argv[1], "migrar-contorno") ||
+      !strcmp(argv[1], "preservar-contorno") ||
+      !strcmp(argv[1], "preservar-contorno-sem-marcador")) {
+    FILE *fw = fopen(caminhoDados, "w");
+    assert(fw);
+    if (!strcmp(argv[1], "migrar-contorno"))
+      fprintf(fw, "leg_borda 1\nleg_tocado 0\n");
+    else if (!strcmp(argv[1], "preservar-contorno"))
+      fprintf(fw, "leg_borda 1\nleg_tocado %d\n", PLR_LEG_BORDA);
+    else
+      fprintf(fw, "leg_borda 1\n");
+    fclose(fw);
+
+    player_abrir(0, NULL);
+    int esperado = !strcmp(argv[1], "migrar-contorno") ? 0 : 1;
+    int borda = player_leg_estilo()->borda;
+    if (borda != esperado) {
+      fprintf(stderr, "FALHOU: contorno=%d, esperava %d em %s\n",
+              borda, esperado, argv[1]);
+      return 1;
+    }
+    return 0;
+  }
+
+  fprintf(stderr, "uso: %s escrever|ler|migrar|migrado|migrar-contorno|preservar-contorno|preservar-contorno-sem-marcador\n",
+          argv[0]);
   return 2;
 }

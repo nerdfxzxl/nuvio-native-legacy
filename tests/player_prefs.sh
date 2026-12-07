@@ -11,20 +11,31 @@ cd "$(dirname "$0")/.."
 
 DADOS="$(mktemp -d)"
 ARTE="$(mktemp -d)"
-trap 'rm -rf "$DADOS" "$ARTE"' EXIT
+BIN="$(mktemp "${TMPDIR:-/tmp}/nuvio-player-prefs-tests.XXXXXX")"
+trap 'rm -rf "$DADOS" "$ARTE"; rm -f "$BIN"' EXIT
 
 sources=()
 for source in src/*.c src/dts/*.c; do
   if [ "$source" != src/main.c ]; then sources+=("$source"); fi
 done
-cc "${sources[@]}" tests/player_prefs.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-player-prefs-tests \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-  -Wno-deprecated-declarations -Wno-macro-redefined
+if [ "$(uname -s)" = Darwin ]; then
+  cc "${sources[@]}" tests/player_prefs.c -Isrc -o "$BIN" \
+    -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
+    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+    -Wno-deprecated-declarations -Wno-macro-redefined
+else
+  cc "${sources[@]}" tests/player_prefs.c -Isrc -o "$BIN" \
+    -O1 -g $(pkg-config --cflags --libs sdl2 SDL2_image SDL2_ttf) -lz -lGL \
+    -Wno-deprecated-declarations -Wno-macro-redefined
+fi
 
 export NUVIO_DADOS="$DADOS"
 export NUVIO_ARTE_TESTE="$ARTE"
-${TMPDIR:-/tmp}/nuvio-player-prefs-tests escrever
-${TMPDIR:-/tmp}/nuvio-player-prefs-tests ler
-${TMPDIR:-/tmp}/nuvio-player-prefs-tests migrar
-${TMPDIR:-/tmp}/nuvio-player-prefs-tests migrado
+export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-dummy}"
+"$BIN" escrever
+"$BIN" ler
+"$BIN" migrar
+"$BIN" migrado
+"$BIN" migrar-contorno
+"$BIN" preservar-contorno
+"$BIN" preservar-contorno-sem-marcador

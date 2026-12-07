@@ -1002,6 +1002,7 @@ object NvPlayer {
         val contadorHttp = ContadorHttp()
         val parallelStats = ParaleloDataSource.Estat()
         val videoRate = PlaybackVideoRate()
+        @Volatile var firstFrameRendered = false
         lateinit var rede: (Long) -> DataSource.Factory
         lateinit var renderizadores: androidx.media3.exoplayer.DefaultRenderersFactory
         lateinit var fabricaMidia: DefaultMediaSourceFactory
@@ -2053,7 +2054,12 @@ object NvPlayer {
                         candidates.filter { it.name !in excluded } else candidates
                 })
                 .setEnableDecoderFallback(true)
-            r.fabricaMidia = DefaultMediaSourceFactory(act)
+            val extractors = androidx.media3.extractor.DefaultExtractorsFactory()
+            TvTsExtractorPolicy.forPhone(r.phonePcm)?.let { config ->
+                extractors.setTsExtractorFlags(config.flags)
+                    .setTsExtractorTimestampSearchBytes(config.timestampSearchBytes)
+            }
+            r.fabricaMidia = DefaultMediaSourceFactory(act, extractors)
                 // ParaleloDataSource faz as tres tentativas de transporte;
                 // nao empilhar outra rodada invisivel do Loader antes da
                 // maquina de reconexao 3/10/25 s do nucleo.
@@ -3753,10 +3759,40 @@ object NvPlayer {
         override fun onPlayerError(error: PlaybackException) {
             if (!atual(minha) || videoOutputFailed) return
             val exo = error as? ExoPlaybackException
-            relatarAudio(minha, "P8 renderer failure code=${error.errorCode} type=${exo?.type} support=${exo?.rendererFormatSupport} " +
-                "cause=" + generateSequence(error.cause) { it.cause }.take(5).joinToString("/") { camposErroCausa(it) })
             val p = player
             val rRoute = recursosAtuais
+            val failureRenderer = if (exo?.type == ExoPlaybackException.TYPE_RENDERER && p != null &&
+                exo.rendererIndex in 0 until p.rendererCount) {
+                when (p.getRendererType(exo.rendererIndex)) {
+                    C.TRACK_TYPE_VIDEO -> PlaybackFailureRenderer.VIDEO
+                    C.TRACK_TYPE_AUDIO -> PlaybackFailureRenderer.AUDIO
+                    C.TRACK_TYPE_UNKNOWN -> PlaybackFailureRenderer.NONE
+                    else -> PlaybackFailureRenderer.OTHER
+                }
+            } else PlaybackFailureRenderer.NONE
+            val hasTracks = p?.currentTracks?.groups?.isNotEmpty() == true
+            val frameRendered = rRoute?.firstFrameRendered == true
+            val stage = PlaybackFailureDiagnostics.stage(
+                sourceError = exo?.type == ExoPlaybackException.TYPE_SOURCE,
+                renderer = failureRenderer,
+                hasTracks = hasTracks,
+                tracksReady = pronto,
+                firstFrameRendered = frameRendered,
+            )
+            val parallel = rRoute?.parallelStats
+            val serialBytes = rRoute?.contadorHttp?.bytes() ?: -1L
+            val networkBytes = if (parallel?.usado == true)
+                parallel.bytes.get() + serialBytes.coerceAtLeast(0L) else serialBytes
+            val forwardMs = p?.let { (it.bufferedPosition - it.currentPosition).coerceAtLeast(0L) } ?: -1L
+            val stageDetails = "stage=${stage.label} state=${p?.playbackState ?: -1} " +
+                "tracks=${p?.currentTracks?.groups?.size ?: 0} videoMime=${p?.videoFormat?.sampleMimeType ?: "none"} " +
+                "firstFrame=$frameRendered forwardMs=$forwardMs networkBytes=$networkBytes " +
+                "parallelRequests=${if (parallel?.usado == true) parallel.requests.get() else -1} " +
+                "activeRanges=${parallel?.conexoes?.get() ?: -1} firstByteMs=${parallel?.primeiroByteMs ?: -1} " +
+                "allocatorBytes=${rRoute?.carga?.allocator?.totalBytesAllocated ?: -1}/${rRoute?.carga?.bytes ?: -1}"
+            Log.w(TAG, "[player-failure] $stageDetails")
+            relatarAudio(minha, "$stageDetails code=${error.errorCode} type=${exo?.type} support=${exo?.rendererFormatSupport} " +
+                "cause=" + generateSequence(error.cause) { it.cause }.take(5).joinToString("/") { camposErroCausa(it) })
             val audioRenderer = exo?.type == ExoPlaybackException.TYPE_RENDERER && p != null &&
                 exo.rendererIndex in 0 until p.rendererCount &&
                 p.getRendererType(exo.rendererIndex) == C.TRACK_TYPE_AUDIO
@@ -4034,6 +4070,7 @@ object NvPlayer {
                 publicarHdr(p.currentTracks)
             }
             val r = recursosAtuais
+            r?.firstFrameRendered = true
             relatarAudio(minha, "P8 video frame codec=$videoDecoderName transfer=${r?.videoConfig?.outputTransfer} " +
                 "base=${baseLayerRendered != null} dv81=${r?.videoConfig?.convertedDv81} toneMapped=${baseLayerRendered?.base?.sdrOutput == true}")
             if (r?.runtimeVideoRecovery?.handoff(r.videoConfig, f, videoDecoderName) == false) {

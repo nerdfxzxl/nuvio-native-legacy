@@ -1519,9 +1519,9 @@ static const char *prefsArquivo(void) {
 
 // ESTILO DA LEGENDA: preferencia DO APARELHO, como o aspecto — nao vai em
 // ajustes.txt, que espelha as chaves de layout do app web. Padrao: tamanho 2
-// (o do aparelho), branco, sem fundo, posicao central, contorno.
+// (o do aparelho), branco, sem fundo, posicao central, sem contorno.
 // -1 preserves the legacy outline preference until a border colour is chosen.
-static VideoLegendaEstilo legEstilo = { 120, 0, 0, 3, 1, 0, 0, TXT_FAMILIA_ROBOTO, 0, -1,
+static VideoLegendaEstilo legEstilo = { 120, 0, 0, 3, 0, 0, 0, TXT_FAMILIA_ROBOTO, 0, -1,
                                        0, 100, 82, 4 };
 // Ver player_leg_estilo_tocou, em player.h: o que a pessoa mexeu vence o que o
 // arquivo ASS pede. Persistido junto com o resto — a preferencia nao pode
@@ -1536,6 +1536,7 @@ static void prefsLer(void) {
   legEstilo.shadowOpacity=82;legEstilo.shadowSize=4;
   FILE *f = fopen(prefsArquivo(), "r");
   char chave[64]; int v, sinalNovo = 0, temAtraso = 0, bordaExplicita = 0;
+  int temLegTocado = 0, prefsMigradas = 0;
   if (!f) return;
   while (fscanf(f, "%63s %d", chave, &v) == 2) {
     // Valor de outra versao (ou arquivo editado a mao) cai no padrao em vez de
@@ -1558,7 +1559,7 @@ static void prefsLer(void) {
     else if (!strcmp(chave, "leg_opacidade") && v >= 0 && v <= 3) legEstilo.opacidade = v;
     else if (!strcmp(chave, "leg_familia") && v >= 0 && v < TXT_FAMILIA_N) legEstilo.familia = v;
     else if (!strcmp(chave, "leg_negrito") && (v == 0 || v == 1)) legEstilo.negrito = v;
-    else if (!strcmp(chave, "leg_tocado")  && v >= 0) legTocado = v;
+    else if (!strcmp(chave, "leg_tocado")  && v >= 0) { legTocado = v; temLegTocado = 1; }
     else if (!strcmp(chave, "leg_offset_half_pct") && v >= -40 && v <= 40) legEstilo.offsetHalfPct=v;
     else if (!strcmp(chave, "leg_hdr_brightness") && v >= 25 && v <= 100) legEstilo.hdrBrightness=v;
     else if (!strcmp(chave, "leg_shadow_opacity") && v >= 0 && v <= 100) legEstilo.shadowOpacity=v;
@@ -1568,10 +1569,17 @@ static void prefsLer(void) {
   // Older players wrote default Black even when no border colour was chosen.
   if (!bordaExplicita && legEstilo.corBorda == 0 && !(legTocado & PLR_LEG_COR_BORDA))
     legEstilo.corBorda = -1;
+  // Migrate only preferences that identify an untouched legacy default.
+  // Files without this marker may contain an explicit pre-migration choice.
+  if (temLegTocado && !(legTocado & PLR_LEG_BORDA) && legEstilo.borda == 1) {
+    legEstilo.borda = 0;
+    prefsMigradas = 1;
+  }
   // One-time migration: leg_atraso saved before the sign fix (positive =
   // later) was tuned under the inverted sign. Negate once; the marker written
   // by prefsGravar keeps this from running again.
-  if (!sinalNovo && temAtraso) { legEstilo.atrasoMs = -legEstilo.atrasoMs; prefsGravar(); }
+  if (!sinalNovo && temAtraso) { legEstilo.atrasoMs = -legEstilo.atrasoMs; prefsMigradas = 1; }
+  if (prefsMigradas) prefsGravar();
 }
 
 static int prefsGravar(void) {
@@ -1613,7 +1621,7 @@ void player_leg_estilo_mudou(void) {
   if (prefsGravar()) sync_proteger_ajustes_locais();
 }
 const VideoLegendaEstilo *player_leg_estilo_padrao(void) {
-  static const VideoLegendaEstilo padrao = {120, 0, 0, 3, 1, 0, 0, TXT_FAMILIA_ROBOTO, 0, 0,
+  static const VideoLegendaEstilo padrao = {120, 0, 0, 3, 0, 0, 0, TXT_FAMILIA_ROBOTO, 0, 0,
                                              0, 100, 82, 4};
   return &padrao;
 }
