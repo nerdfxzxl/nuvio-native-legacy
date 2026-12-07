@@ -93,7 +93,7 @@ static int resolverMetodos(JNIEnv *env) {
   mJanelaPronta = (*env)->GetStaticMethodID(env, gCls, "janelaPronta", "()Z");
   mEscolher = (*env)->GetStaticMethodID(env, gCls, "escolher", "(III)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return 0; }
-  mHttpConfig = (*env)->GetStaticMethodID(env, gCls, "httpConfig", "(III)V");
+  mHttpConfig = (*env)->GetStaticMethodID(env, gCls, "httpConfig", "(IIII)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mHttpConfig = NULL; }
   mBufferProfile = (*env)->GetStaticMethodID(env, gCls, "bufferProfile", "(IIIIIIII)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mBufferProfile = NULL; }
@@ -292,9 +292,10 @@ static void kInt(jmethodID m, int v) {
 
 static void enviarPerfil(JNIEnv *env, int averageBps) {
   if (mHttpConfig) {
-    int http[3];
+    int http[4];
     ajustes_http_config(http);
-    (*env)->CallStaticVoidMethod(env, gCls, mHttpConfig, (jint)http[0], (jint)http[1], (jint)http[2]);
+    (*env)->CallStaticVoidMethod(env, gCls, mHttpConfig,
+        (jint)http[0], (jint)http[1], (jint)http[2], (jint)http[3]);
     fimChamada(env);
   }
   if (!mBufferProfile) return;

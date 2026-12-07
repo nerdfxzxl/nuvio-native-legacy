@@ -62,9 +62,7 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import java.io.InterruptedIOException
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 
 // Player do Nuvio no Android TV: Media3 ExoPlayer numa SurfaceView ATRAS da
 // SDLSurface (o C abre um furo transparente por onde ela aparece, ver
@@ -754,36 +752,8 @@ object NvPlayer {
     // parallel/cache chain; it never downloads the initial range a second time.
     // Starting with ParaleloDataSource would allocate its 4 MB prefetch chunks
     // outside LoadControl's allocator, defeating the preparation memory cap.
-    // P2: count actual network payload transfer events, including HLS/DASH segment
-    // reads and serial HTTP. Do NOT count Media3 cache reads or parallel data
-    // delivery: ParaleloDataSource.Estat already owns real socket payloads.
-    // The counter belongs to RecursosPlayer, so a stale released downloader cannot
-    // contaminate the generation selected for nativeStats.
-    private class ContadorHttp {
-        private val lidos = AtomicLong()
-        private val redeAberta = AtomicBoolean(false)
-        val listener = object : TransferListener {
-            override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
-            override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
-                if (isNetwork && source !is ParaleloDataSource) redeAberta.set(true)
-            }
-            override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec,
-                                            isNetwork: Boolean, bytesTransferred: Int) {
-                if (isNetwork && source !is ParaleloDataSource && bytesTransferred > 0) {
-                    redeAberta.set(true)
-                    lidos.addAndGet(bytesTransferred.toLong())
-                }
-            }
-            override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
-        }
-        fun bytes(): Long = if (redeAberta.get()) lidos.get() else -1L
-        fun medir(f: DataSource.Factory): DataSource.Factory = object : DataSource.Factory {
-            override fun createDataSource(): DataSource = f.createDataSource().also { it.addTransferListener(listener) }
-        }
-    }
-
     private class OrigemPlayer(@Volatile var fabrica: DataSource.Factory,
-                               private val carga: CargaPlayer, private val contador: ContadorHttp) : DataSource.Factory {
+                               private val carga: CargaPlayer, private val contador: HttpTransferCounter) : DataSource.Factory {
         override fun createDataSource(): DataSource = object : DataSource {
             private var atual: DataSource? = null
             private var fabricaAberta: DataSource.Factory? = null
@@ -999,9 +969,15 @@ object NvPlayer {
     private class RecursosPlayer(val carga: CargaPlayer, val alvoMs: Int, val idiomaAudio: String = "") {
         lateinit var p: ExoPlayer
         lateinit var origem: OrigemPlayer
-        val contadorHttp = ContadorHttp()
+        val contadorHttp = HttpTransferCounter(medidor)
         val parallelStats = ParaleloDataSource.Estat()
+        val upstreamHttpStats = UpstreamPlaybackHttp.Stats()
+        @Volatile var transportMode = PlaybackTransportMode.LEGACY
+        @Volatile var parallelEnabled = false
+        @Volatile var configuredConnections = 1
+        @Volatile var lastHttpStatsLogMs = 0L
         val videoRate = PlaybackVideoRate()
+        @Volatile var firstFrameRendered = false
         lateinit var rede: (Long) -> DataSource.Factory
         lateinit var renderizadores: androidx.media3.exoplayer.DefaultRenderersFactory
         lateinit var fabricaMidia: DefaultMediaSourceFactory
@@ -1676,10 +1652,21 @@ object NvPlayer {
     // F07: cache limit for the NEXT opens (MB, 0 = off) and the session volume
     // 0..200 (above 100 only while the audio is PCM).
     // #338: buffer size in MiB (0 Auto; C already clamped it to free RAM), sticky, read at open.
-    private data class HttpConfig(val enabled: Boolean, val count: Int, val chunkMb: Int)
-    @Volatile private var httpSettings = HttpConfig(true, 4, 4)
-    @JvmStatic fun httpConfig(enabled: Int, count: Int, chunkMb: Int) {
-        httpSettings = HttpConfig(enabled != 0, count.coerceIn(2, 6), chunkMb.coerceIn(1, 128))
+    private data class HttpConfig(
+        val enabled: Boolean,
+        val count: Int,
+        val chunkMb: Int,
+        val transportMode: PlaybackTransportMode,
+    )
+    @Volatile private var httpSettings =
+        HttpConfig(true, 4, 4, PlaybackTransportMode.LEGACY)
+    @JvmStatic fun httpConfig(enabled: Int, count: Int, chunkMb: Int, transportMode: Int) {
+        httpSettings = HttpConfig(
+            enabled != 0,
+            count.coerceIn(2, 6),
+            chunkMb.coerceIn(1, 128),
+            PlaybackTransportMode.fromId(transportMode),
+        )
     }
     private val nextProfile = ThreadLocal<RamBufferProfile>()
     private var activeBufferProfile = RamBufferProfile()
@@ -1890,20 +1877,48 @@ object NvPlayer {
         val targetMb = if (profile.targetMb >= 0) profile.targetMb else preset
         val (minMs, maxMs) = profile.durations(targetMb > 0)
         val configSnapshot = httpSettings
-        val memoryBudget = PlaybackMemoryBudget.device(heap, totalMem)
-        val allocation = PlaybackMemoryBudget.plan(memoryBudget, targetMb, kbps,
-            configSnapshot.enabled, configSnapshot.count, configSnapshot.chunkMb)
-        val bytes = allocation.bufferMb shl 20
-        Log.i(TAG, "[memory-budget] safe=${memoryBudget.safeMb} warning=${memoryBudget.warningMb} requested=$targetMb effective=${allocation.bufferMb} parallel=${allocation.overheadMb}")
-        val r = RecursosPlayer(CargaPlayer(minMs, maxMs, bytes, preparando, profile), maxMs,
-            if (preparando) idiomaAudio else "")
         val pm = act.packageManager
-        r.phonePcm = InterfaceMode.automaticMobile(
+        val phonePcm = InterfaceMode.automaticMobile(
             act.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK ==
                 android.content.res.Configuration.UI_MODE_TYPE_TELEVISION,
             pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEVISION),
             pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK))
-        Log.i(TAG, "[device-playback] phone=${r.phonePcm} heapMB=${heap shr 20} physicalMB=${totalMem shr 20} targetMB=${allocation.bufferMb} httpEnabled=${configSnapshot.enabled} httpCount=${configSnapshot.count} requestedChunkMB=${configSnapshot.chunkMb} effectiveChunkMB=${allocation.chunkBytes shr 20} backMs=${profile.backMs} startMs=${profile.startMs} rebufferMs=${profile.rebufferMs}")
+        val limited = !preparando && limitedNext
+        val progressiveHttp = UpstreamPlaybackHttp.eligible(phonePcm, limited, url)
+        val transportMode = PlaybackTransportPolicy.effectiveMode(
+            configSnapshot.transportMode, phonePcm, limited, progressiveHttp)
+        val memoryBudget = PlaybackMemoryBudget.device(heap, totalMem)
+        val allocation = PlaybackMemoryBudget.plan(memoryBudget, targetMb, kbps,
+            configSnapshot.enabled, configSnapshot.count, configSnapshot.chunkMb)
+        val requestedBytes = allocation.bufferMb shl 20
+        val loadControl = PlaybackTransportPolicy.loadControl(
+            transportMode, minMs, maxMs, profile.startMs, profile.rebufferMs,
+            profile.preferTime, requestedBytes)
+        val effectiveProfile = profile.copy(
+            minMs = loadControl.minBufferMs,
+            maxMs = loadControl.maxBufferMs,
+            startMs = loadControl.startPlaybackMs,
+            rebufferMs = loadControl.resumeAfterRebufferMs,
+            preferTime = loadControl.prioritizeTime,
+        )
+        val bytes = loadControl.bufferBytes
+        Log.i(TAG, "[memory-budget] safe=${memoryBudget.safeMb} warning=${memoryBudget.warningMb} requested=$targetMb effective=${allocation.bufferMb} parallel=${allocation.overheadMb}")
+        val r = RecursosPlayer(CargaPlayer(loadControl.minBufferMs, loadControl.maxBufferMs,
+            bytes, preparando, effectiveProfile), loadControl.maxBufferMs,
+            if (preparando) idiomaAudio else "")
+        r.phonePcm = phonePcm
+        r.transportMode = transportMode
+        r.parallelEnabled = transportMode == PlaybackTransportMode.LEGACY &&
+            configSnapshot.enabled && allocation.chunkBytes > 0 && !limited
+        r.configuredConnections = if (r.parallelEnabled) configSnapshot.count else 1
+        Log.i(TAG, "[http-ab] requested=${configSnapshot.transportMode} active=$transportMode phone=$phonePcm " +
+            "limited=$limited progressive=$progressiveHttp parallel=${r.parallelEnabled}")
+        Log.i(TAG, "[device-playback] phone=${r.phonePcm} heapMB=${heap shr 20} physicalMB=${totalMem shr 20} " +
+            "targetMB=${bytes shr 20} allocatedMB=${allocation.bufferMb} httpEnabled=${configSnapshot.enabled} " +
+            "httpCount=${configSnapshot.count} requestedChunkMB=${configSnapshot.chunkMb} " +
+            "effectiveChunkMB=${allocation.chunkBytes shr 20} backMs=${effectiveProfile.backMs} " +
+            "minMs=${loadControl.minBufferMs} maxMs=${loadControl.maxBufferMs} " +
+            "startMs=${loadControl.startPlaybackMs} rebufferMs=${loadControl.resumeAfterRebufferMs}")
         r.outputPolicy = AudioRouteP5D.OutputPolicy(r.phonePcm || effectsEnabled())
         r.routeObserver = AudioRouteObserverP5D(act, principal)
         try {
@@ -1921,12 +1936,16 @@ object NvPlayer {
                 else props[nome] = valor
             }
             http.setDefaultRequestProperties(props)
-            val limited = !preparando && limitedNext
             // Check only once per player. HLS segments share the same connection gate.
             val checked = java.util.concurrent.atomic.AtomicBoolean()
-            val serialHttp: DataSource.Factory = if (limited) LimitedDataSource.Factory(http, { r.carga.cancelada }) {
-                if (checked.compareAndSet(false, true)) nativeLimitedStatus() else 0
-            } else http
+            val serialHttp: DataSource.Factory = when {
+                limited -> LimitedDataSource.Factory(http, { r.carga.cancelada }) {
+                    if (checked.compareAndSet(false, true)) nativeLimitedStatus() else 0
+                }
+                transportMode == PlaybackTransportMode.UPSTREAM_STYLE ->
+                    UpstreamPlaybackHttp.factory(ua, props, r.upstreamHttpStats)
+                else -> http
+            }
             val baixa = url.lowercase()
             val adaptativo = baixa.contains(".m3u8") || baixa.contains("m3u8?") || baixa.contains(".mpd")
             // Cache off or not applicable for a VOD: whatever was kept is stale.
@@ -1960,7 +1979,9 @@ object NvPlayer {
             r.rede = { token ->
                 // Same immutable memory plan as the playback allocator. A
                 // later settings edit belongs to the next opening, not this one.
-                val rede: DataSource.Factory = if (limited || !configSnapshot.enabled || allocation.chunkBytes <= 0)
+                val rede: DataSource.Factory = if (limited ||
+                    transportMode == PlaybackTransportMode.UPSTREAM_STYLE ||
+                    !configSnapshot.enabled || allocation.chunkBytes <= 0)
                     serialHttp
                     else ParaleloDataSource.Factory(ua, props, http, medidor, token, r.parallelStats,
                         configSnapshot.count, allocation.chunkBytes, extraPrefetch = !r.phonePcm)
@@ -1968,6 +1989,7 @@ object NvPlayer {
             }
             val origemPreparo = r.cache?.fabrica(serialHttp) { r.carga.cancelada } ?: serialHttp
             val token = if (preparando) 0L else medidor.sessao(geracao).also { medidorToken = it }
+            r.contadorHttp.bind(token)
             r.origem = OrigemPlayer(if (preparando) origemPreparo else r.rede(token), r.carga, r.contadorHttp)
             // ON: platform decoder/passthrough first, FFmpeg only as fallback.
             // F06 tap is at the sink input; F07 gain stays in its processors.
@@ -2053,7 +2075,12 @@ object NvPlayer {
                         candidates.filter { it.name !in excluded } else candidates
                 })
                 .setEnableDecoderFallback(true)
-            r.fabricaMidia = DefaultMediaSourceFactory(act)
+            val extractors = androidx.media3.extractor.DefaultExtractorsFactory()
+            TvTsExtractorPolicy.forPhone(r.phonePcm)?.let { config ->
+                extractors.setTsExtractorFlags(config.flags)
+                    .setTsExtractorTimestampSearchBytes(config.timestampSearchBytes)
+            }
+            r.fabricaMidia = DefaultMediaSourceFactory(act, extractors)
                 // ParaleloDataSource faz as tres tentativas de transporte;
                 // nao empilhar outra rodada invisivel do Loader antes da
                 // maquina de reconexao 3/10/25 s do nucleo.
@@ -2189,6 +2216,7 @@ object NvPlayer {
                 titulo = titulo, identidadeCache = identidadeCache)
             if (preparada != null) {
                 medidorToken = medidor.sessao(geracao)
+                r.contadorHttp.bind(medidorToken)
                 r.promover(medidorToken)
                 if (!r.construido()) construirPlayer(act, r)
             }
@@ -2595,6 +2623,11 @@ object NvPlayer {
         val e = resources.parallelStats
         // Only publish observations from the active main-looper player.
         // No setters, no track selection, no decoder/allocator changes.
+        val upstream = if (resources.transportMode == PlaybackTransportMode.UPSTREAM_STYLE) {
+            resources.upstreamHttpStats.snapshot()
+        } else {
+            null
+        }
         runCatching {
             val fmt = p.videoFormat
             val cfg = resources.videoConfig?.takeIf { fmt != null && it.matches(fmt, videoDecoderName) }
@@ -2651,8 +2684,12 @@ object NvPlayer {
             val underruns = if (nativeUnderruns != null) "$uiUnderruns · native $nativeUnderruns" else "$uiUnderruns"
             val skipped = p.videoDecoderCounters?.skippedOutputBufferCount?.toString().orEmpty()
             val bitrate = listOf(fmt?.bitrate ?: -1, af?.bitrate ?: -1).filter { it > 0 }.sumOf { it.toLong() }
-            val config = httpSettings
-            val connections = if (e.usado) "${e.conexoes.get()} / ${if (config.enabled) config.count else 1} active" else ""
+            val connections = when {
+                upstream != null ->
+                    "${upstream.activeCalls} active · pool ${upstream.pooledConnections}/${upstream.idleConnections}"
+                e.usado -> "${e.conexoes.get()} / ${resources.configuredConnections} active"
+                else -> ""
+            }
             uiDetails = arrayOf(mime, fps, videoDecoderName.orEmpty(), dv, depth, displayText,
                 uiFrameLead, channels, audioHz, route, underruns, skipped,
                 if (bitrate > 0) String.format(java.util.Locale.US, "%.1f Mbps tracks", bitrate / 1e6) else "",
@@ -2674,9 +2711,30 @@ object NvPlayer {
             // never Media3's estimated bitrate or cached reads.
             val serial = resources.contadorHttp.bytes()
             val bytesRede = if (e.usado) e.bytes.get() + serial.coerceAtLeast(0) else serial
+            if (upstream != null) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - resources.lastHttpStatsLogMs >= 10_000L) {
+                    resources.lastHttpStatsLogMs = now
+                    val transfers = resources.contadorHttp.snapshot()
+                    Log.i(TAG, "[http-ab] mode=upstream calls=${upstream.calls} activeCalls=${upstream.activeCalls} " +
+                        "connects=${upstream.connects} reused=${upstream.reusedConnections} " +
+                        "ranges=${upstream.rangeRequests}/${upstream.contentRangeResponses} " +
+                        "redirects=${upstream.redirects} failures=${upstream.failures} " +
+                        "status=${upstream.lastStatus} protocol=${upstream.lastProtocol} " +
+                        "pool=${upstream.pooledConnections}/${upstream.idleConnections} " +
+                        "transfers=${transfers.activeTransfers} requests=${transfers.requests} " +
+                        "transferRanges=${transfers.rangeRequests} bytes=${transfers.bytes} " +
+                        "allocator=${resources.carga.allocator.totalBytesAllocated}/${resources.carga.bytes}")
+                }
+            }
+            val activeConnections = when {
+                e.usado -> e.conexoes.get().coerceAtLeast(0)
+                resources.transportMode == PlaybackTransportMode.UPSTREAM_STYLE -> upstream?.activeCalls ?: 0
+                else -> -1
+            }
             nativeStats(bytesRede, buf,
                 bufferAlvoMs,
-                if (e.usado) e.conexoes.get().coerceAtLeast(0) else -1,
+                activeConnections,
                 e.primeiroByteMs, perdidos, quadros, e.host,
                 bufferMinMs, bufferBytes shr 20, if (p.isLoading) 1 else 0, geracaoNative)
         } catch (t: UnsatisfiedLinkError) { }
@@ -3753,10 +3811,40 @@ object NvPlayer {
         override fun onPlayerError(error: PlaybackException) {
             if (!atual(minha) || videoOutputFailed) return
             val exo = error as? ExoPlaybackException
-            relatarAudio(minha, "P8 renderer failure code=${error.errorCode} type=${exo?.type} support=${exo?.rendererFormatSupport} " +
-                "cause=" + generateSequence(error.cause) { it.cause }.take(5).joinToString("/") { camposErroCausa(it) })
             val p = player
             val rRoute = recursosAtuais
+            val failureRenderer = if (exo?.type == ExoPlaybackException.TYPE_RENDERER && p != null &&
+                exo.rendererIndex in 0 until p.rendererCount) {
+                when (p.getRendererType(exo.rendererIndex)) {
+                    C.TRACK_TYPE_VIDEO -> PlaybackFailureRenderer.VIDEO
+                    C.TRACK_TYPE_AUDIO -> PlaybackFailureRenderer.AUDIO
+                    C.TRACK_TYPE_UNKNOWN -> PlaybackFailureRenderer.NONE
+                    else -> PlaybackFailureRenderer.OTHER
+                }
+            } else PlaybackFailureRenderer.NONE
+            val hasTracks = p?.currentTracks?.groups?.isNotEmpty() == true
+            val frameRendered = rRoute?.firstFrameRendered == true
+            val stage = PlaybackFailureDiagnostics.stage(
+                sourceError = exo?.type == ExoPlaybackException.TYPE_SOURCE,
+                renderer = failureRenderer,
+                hasTracks = hasTracks,
+                tracksReady = pronto,
+                firstFrameRendered = frameRendered,
+            )
+            val parallel = rRoute?.parallelStats
+            val serialBytes = rRoute?.contadorHttp?.bytes() ?: -1L
+            val networkBytes = if (parallel?.usado == true)
+                parallel.bytes.get() + serialBytes.coerceAtLeast(0L) else serialBytes
+            val forwardMs = p?.let { (it.bufferedPosition - it.currentPosition).coerceAtLeast(0L) } ?: -1L
+            val stageDetails = "stage=${stage.label} state=${p?.playbackState ?: -1} " +
+                "tracks=${p?.currentTracks?.groups?.size ?: 0} videoMime=${p?.videoFormat?.sampleMimeType ?: "none"} " +
+                "firstFrame=$frameRendered forwardMs=$forwardMs networkBytes=$networkBytes " +
+                "parallelRequests=${if (parallel?.usado == true) parallel.requests.get() else -1} " +
+                "activeRanges=${parallel?.conexoes?.get() ?: -1} firstByteMs=${parallel?.primeiroByteMs ?: -1} " +
+                "allocatorBytes=${rRoute?.carga?.allocator?.totalBytesAllocated ?: -1}/${rRoute?.carga?.bytes ?: -1}"
+            Log.w(TAG, "[player-failure] $stageDetails")
+            relatarAudio(minha, "$stageDetails code=${error.errorCode} type=${exo?.type} support=${exo?.rendererFormatSupport} " +
+                "cause=" + generateSequence(error.cause) { it.cause }.take(5).joinToString("/") { camposErroCausa(it) })
             val audioRenderer = exo?.type == ExoPlaybackException.TYPE_RENDERER && p != null &&
                 exo.rendererIndex in 0 until p.rendererCount &&
                 p.getRendererType(exo.rendererIndex) == C.TRACK_TYPE_AUDIO
@@ -4034,6 +4122,7 @@ object NvPlayer {
                 publicarHdr(p.currentTracks)
             }
             val r = recursosAtuais
+            r?.firstFrameRendered = true
             relatarAudio(minha, "P8 video frame codec=$videoDecoderName transfer=${r?.videoConfig?.outputTransfer} " +
                 "base=${baseLayerRendered != null} dv81=${r?.videoConfig?.convertedDv81} toneMapped=${baseLayerRendered?.base?.sdrOutput == true}")
             if (r?.runtimeVideoRecovery?.handoff(r.videoConfig, f, videoDecoderName) == false) {

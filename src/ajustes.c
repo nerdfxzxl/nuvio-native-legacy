@@ -760,6 +760,7 @@ typedef enum {
   AJ_HTTP_PARALLEL, AJ_HTTP_COUNT, AJ_HTTP_CHUNK,
   AJ_AFR,
   AJ_BADGE_RES, AJ_BADGE_HDR, AJ_BADGE_ATMOS, AJ_BADGE_AUDIO_CODEC, AJ_BADGE_CHANNELS,
+  AJ_HTTP_TRANSPORT, // Android-only A/B transport mode; append-only.
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -797,6 +798,9 @@ static const char *V_VIDRO_QUALIDADE[] = { "Automática", "Desempenho", "Alta" }
 static const char *V_FOCO_POSTER[] = { "Smooth focus", "Instant focus" };
 static const char *V_GESTO_REMOTE[] = { "Touch", "Gesture (TV Remote)" };
 static const char *V_FUNDO_DIN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro", "AMOLED Black" };
+#ifdef NV_ANDROID
+static const char *V_HTTP_TRANSPORT[] = { "Legacy", "Upstream-style" };
+#endif
 // A cor do fundo "Cor" sai da paleta do acento (TEMA_ACENTO), em ordem de
 // matiz. Sem o Branco (o fundo e escuro) e sem os dinamicos. Os nomes sao os
 // de V_TEMA, ja traduzidos; o indice gravado e o desta lista (append-only).
@@ -1937,6 +1941,11 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Automatic frame rate (AFR)", V_VIDRO_FOSCO, 2),
   ESC("Resolution badge", V_LIGA, 2), ESC("HDR / Dolby Vision badge", V_LIGA, 2),
   ESC("Atmos badge", V_LIGA, 2), ESC("Audio codec badge", V_LIGA, 2), ESC("Audio channels badge", V_LIGA, 2),
+#ifdef NV_ANDROID
+  ESC("Transporte HTTP", V_HTTP_TRANSPORT, 2),
+#else
+  LER("Transporte HTTP (Android)"),
+#endif
   };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2300,6 +2309,7 @@ static const char *CHAVE[] = {
   "automaticFrameRateLocal",
   "playerBadgeResolutionLocal", "playerBadgeHdrLocal", "playerBadgeAtmosLocal",
   "playerBadgeAudioCodecLocal", "playerBadgeChannelsLocal",
+  "httpTransportLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3400,10 +3410,11 @@ int ajustes_player_externo(int anime) {
 }
 const char *ajustes_player_pacote(int anime) { return ppPkg[anime ? 1 : 0]; }
 /* Snapshot on the SDL thread before dispatching the open to Media3. */
-void ajustes_http_config(int out[3]) {
+void ajustes_http_config(int out[4]) {
   out[0] = valor[AJ_HTTP_PARALLEL] == 0;
   out[1] = valor[AJ_HTTP_COUNT];
   out[2] = valor[AJ_HTTP_CHUNK];
+  out[3] = valor[AJ_HTTP_TRANSPORT];
 }
 
 void ajustes_buffer_profile(int averageBps, int out[8]) {
@@ -6397,6 +6408,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_PAUSA_ELENCO: /* nem o elenco */
     case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PROXIMO_AUTO: case AJ_PULAR_CREDITOS: case AJ_PROXIMO_CONTAGEM: /* idem: local desta TV */
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC: /* o web nao tem a fileira de formato */
+    case AJ_HTTP_TRANSPORT:
     case AJ_SEEKR_LIGADO: case AJ_SEEKR_FITA: case AJ_SEEKR_AJUSTE: /* o web nao tem o Seekr */
     case AJ_MENU_EXPLORAR: case AJ_MENU_GUIA: case AJ_MENU_AGENDA: case AJ_MENU_PERFIL:
     // Linha do titulo: o web nao tem, e nenhuma conta pode desliga-las aqui.

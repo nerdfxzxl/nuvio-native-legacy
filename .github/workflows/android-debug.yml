@@ -61,6 +61,10 @@ jobs:
             bash tests/detail_acoes_gap.sh
             python3 tests/detail_netflix.py
             bash tests/audioescolha.sh
+            bash tests/player_prefs.sh
+            python3 tests/http_transport_config.py
+            python3 tests/playback_p2_source_contract.py
+            python3 tools/idiomas.py
             bash tests/p5_audio_fidelity.sh
             bash tests/p5_audio_route.sh
             bash tests/p5_hdr_policy.sh
@@ -282,6 +286,14 @@ jobs:
           export PATH="$CARGO_HOME/bin:$PATH"
           mkdir -p "$NUVIO_ANDROID_CACHE"
           bash tools/android.sh --debug-only
+
+      - name: Run Android playback recovery unit tests
+        run: |
+          android/gradlew -p android --console=plain \
+            -Pnuvio.sdlSrc="$RUNNER_TEMP/nuvio-android-cache/src" \
+            -Pnuvio.estagio="$GITHUB_WORKSPACE/build/android" \
+            -Pnuvio.ffmpegAar="$GITHUB_WORKSPACE/build/android/media3-ffmpeg-16kb.aar" \
+            :app:testDebugUnitTest
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
