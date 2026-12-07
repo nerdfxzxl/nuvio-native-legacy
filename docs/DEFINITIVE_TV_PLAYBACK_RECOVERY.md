@@ -178,8 +178,9 @@ had one test-only host assertion failure, corrected in `d86aff3`. Workflow
 [47863896581](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47863896581)
 passed preflight and all Android-card tests but failed at Kotlin compilation:
 the `upstream` stats snapshot was scoped inside a lambda and used afterward.
-The scope fix is in the current worktree. See `docs/AI_HANDOVER.md` for the
-detailed audit.
+The scope fix was pushed in `eb62420`; workflow
+[47866037322](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47866037322)
+is running. See `docs/AI_HANDOVER.md` for the detailed audit.
 
 * The append-only, device-local selector defaults to Legacy. The upstream
   style is used only for Android TV progressive HTTP(S); phones, limited
@@ -216,8 +217,9 @@ detailed audit.
   fixed in `d86aff3`. Run `47863896581` passed native/artwork preflight and all
   17 Android-card tests, but `:app:compileDebugKotlin` failed with
   `Unresolved reference 'upstream'` at `NvPlayer.kt:2714`, then the other
-  references in the same scope. The snapshot has been moved outside the
-  lambda; the correction awaits commit and a workflow retry. No APK was built.
+  references in the same scope. Commit `eb62420` moves the snapshot outside
+  the lambda. Workflow `47866037322` is running; no APK was built from the
+  failed run.
 * Local Android-card test and APK build remain unverified: the only installed Java is Temurin 27.0.1.1, which
   the Gradle/Kotlin toolchain rejects; `ANDROID_HOME` and an SDK are absent.
   Native SDL tests also need SDL2 development headers, and the P5 Kotlin tests
@@ -312,9 +314,9 @@ detailed audit.
    experiment branch. Review and update PR #2 without merging automatically.
 2. The successful prior workflow run and APK hash are recorded above, but
    that APK predates the new transport. Commit/push the `upstream` scope fix
-   and updated handoff, run the authorized Android workflow once, and inspect
-   logs. Record its test/build result and artifact hash; avoid repeated full
-   builds to discover individual compile errors.
+    and updated handoff are now pushed. Inspect run `47866037322`, record its
+    test/build result and artifact hash, and avoid repeated full builds to
+    discover individual compile errors.
 3. Physical comparison must use identical authorized working/failing sources
    and settings. Record sanitized first error/stage, time to first frame,
    actual payload bytes/second during active loading, forward buffer,

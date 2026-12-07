@@ -88,9 +88,10 @@ pushed in `d86aff3`. Run
 had one test-only failure; run
 [47863896581](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47863896581)
 passed preflight but failed Kotlin compilation on the `upstream` snapshot's
-scope. That compile fix is in the current worktree and awaits commit/retry. No
-APK was produced. Do not treat this as physical acceptance or a throughput
-fix.
+scope. The fix is committed and pushed as `eb62420`; workflow
+[47866037322](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47866037322)
+is running. No APK is available yet. Do not treat this as physical acceptance
+or a throughput fix.
 
 ### Official-source comparison
 
@@ -195,9 +196,9 @@ The read-only `readonly/NuvioTV/dev` ref was inspected at
   expectation. In `47863896581`, the corrected Android-card suite passed all
   17 tests, but `:app:compileDebugKotlin` failed because `upstream` was
   declared inside a `runCatching` block and referenced afterward. The
-  snapshot is now declared at function scope. No APK job succeeded. Commit/
-  push this fix, rerun the authorized workflow, inspect logs, then download
-  the APK and record its SHA-256 and run link.
+  snapshot is now declared at function scope in commit `eb62420`. Workflow
+  `47866037322` is running; no APK job has succeeded yet. Inspect its logs,
+  then download the APK and record its SHA-256 and run link.
 - No local or CI result can prove network improvement. Install the same APK
   on the target TV and phone; compare both selector modes using the same
   stream, measuring startup/rebuffering, transfer throughput, range/reuse
