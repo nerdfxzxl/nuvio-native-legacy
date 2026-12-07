@@ -25,7 +25,7 @@ if [ "$(uname -s)" = Darwin ]; then
     -Wno-deprecated-declarations -Wno-macro-redefined
 else
   cc "${sources[@]}" tests/player_prefs.c -Isrc -o "$BIN" \
-    -O1 -g $(pkg-config --cflags --libs sdl2 SDL2_image SDL2_ttf) -lz -lGL \
+    -O1 -g $(pkg-config --cflags --libs sdl2 SDL2_image SDL2_ttf) -lz -lGL -lm \
     -Wno-deprecated-declarations -Wno-macro-redefined
 fi
 

@@ -222,22 +222,21 @@ physical playback.
   tests (`physical_recovery_146.py`, `_147.py`, `_149.py`) passed. The updated
   `tests/player_prefs.sh` cannot run locally because SDL2 development
   dependencies are absent; before it was made platform-aware, the repository
-  script also failed here on its macOS-only `-framework OpenGL` flag. The new
-  Android JVM tests have not run locally because the Android SDK/Gradle
-  dependency environment is absent. `git diff --check` passed.
-* The earlier official reference fetch and application commit were denied;
-  the owner later explicitly authorized both. The read-only fetch succeeded.
-  Only the handover document has been committed and pushed so far; the
-  application recovery changes remain staged pending final validation.
-* No recovery Actions run or APK artifact exists yet. The workflow run and
-  physical acceptance results remain pending.
+  script also failed here on its macOS-only `-framework OpenGL` flag. The
+  first recovery Actions run, `47847071509`, installed SDL and exposed a
+  missing Linux `-lm` linker flag in this test runner; that correction is
+  applied locally and needs a workflow retry. No Android APK or JVM result
+  exists yet. `git diff --check` passed.
+* The owner authorized the official read-only fetch, workflow changes and
+  recovery commit/push. Official source is fetched read-only. Recovery code,
+  tests and handoffs are pushed at `f606c31`; only the Linux link fix and
+  latest run-status documentation remain uncommitted.
 
 ## Continuing work
 
 1. Keep all edits on `recovery/definitive-tv-playback`; do not merge any
-   experiment branch. Commit and push the staged implementation, workflow test,
-   and updated handoff.
-2. Manually dispatch `.github/workflows/android-debug.yml` once. It includes
+   experiment branch. Commit and push the Linux link fix and updated handoff.
+2. Manually dispatch `.github/workflows/android-debug.yml` once more. It includes
    the portable subtitle-preference C regression and the Android JVM recovery
    tests, and retains the existing ELF, TLS, APK privacy, and dependency
    checksum gates.
