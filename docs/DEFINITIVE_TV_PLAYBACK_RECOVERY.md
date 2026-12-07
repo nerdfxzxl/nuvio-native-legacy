@@ -180,7 +180,13 @@ passed preflight and all Android-card tests but failed at Kotlin compilation:
 the `upstream` stats snapshot was scoped inside a lambda and used afterward.
 The scope fix was pushed in `eb62420`; workflow
 [47866037322](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47866037322)
-is running. See `docs/AI_HANDOVER.md` for the detailed audit.
+completed successfully: native/artwork preflight, full APK compilation,
+Android playback recovery unit tests, and artifact upload all passed. The
+verified APK artifact is `Nuvio-2.0.8-android-debug.apk` (86,998,613 bytes),
+with both Android ABIs and SHA-256
+`6a3e864243e8a7ca8b0cbd289bcf741ed8f45f793b7832cedee1a8ec6dc27565`.
+See `docs/AI_HANDOVER.md` for the detailed audit. Physical A/B testing remains
+outstanding.
 
 * The append-only, device-local selector defaults to Legacy. The upstream
   style is used only for Android TV progressive HTTP(S); phones, limited
@@ -218,14 +224,14 @@ is running. See `docs/AI_HANDOVER.md` for the detailed audit.
   17 Android-card tests, but `:app:compileDebugKotlin` failed with
   `Unresolved reference 'upstream'` at `NvPlayer.kt:2714`, then the other
   references in the same scope. Commit `eb62420` moves the snapshot outside
-  the lambda. Workflow `47866037322` is running; no APK was built from the
-  failed run.
+  the lambda. Subsequent workflow `47866037322` passed compilation, playback
+  recovery unit tests and APK upload; its artifact hash and validation are
+  recorded below.
 * Local Android-card test and APK build remain unverified: the only installed Java is Temurin 27.0.1.1, which
   the Gradle/Kotlin toolchain rejects; `ANDROID_HOME` and an SDK are absent.
   Native SDL tests also need SDL2 development headers, and the P5 Kotlin tests
-  need `kotlinc`. The configured Actions workflow is the viable compile/test
-  environment. No new APK or physical TV/phone result exists at this
-  checkpoint.
+  need `kotlinc`. The configured Actions workflow produced the verified A/B
+  APK; no physical TV/phone result exists at this checkpoint.
 
 ## Verified defects, hypotheses, and guardrails
 
@@ -247,10 +253,11 @@ is running. See `docs/AI_HANDOVER.md` for the detailed audit.
   contention, or decoder selection dominates. No sanitized error trace,
   first-frame timing, or per-stage physical transfer sample was supplied.
 * **Not established:** any physical improvement from branch compilation,
-  local HTTP fixtures, or source comparison. The A/B transport has not been
-  run in CI or on hardware yet. No unconditional socket tuning or increase
-  above the current device-specific load-control budget is based on the
-  reported 20/100 Mbps figures.
+  CI transport fixtures, or source comparison. The transport code and
+  regression suite passed CI, but a controlled Legacy/upstream-style
+  comparison has not been performed on hardware. No unconditional socket
+  tuning or increase above the current device-specific load-control budget is
+  based on the reported 20/100 Mbps figures.
 * The recovery adds a bounded failure-stage summary (source/extractor,
   selection, renderer, first frame, or active playback) with playback state,
   track count, video MIME, first-frame status, forward buffer, transferred
@@ -298,25 +305,35 @@ is running. See `docs/AI_HANDOVER.md` for the detailed audit.
   ZIP integrity. SHA-256:
   `f960805cb2ad63fbf1539007f88a1965dbe744d3455ad672ea9d3bf1cb377590`.
   The Actions artifact is available from the run for 14 days.
-* Recovery commits `e07a641`, `f606c31`, and `b8adba6` are pushed to
+* The transport A/B APK from successful run
+  [`47866037322`](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47866037322)
+  passed native/artwork preflight, full APK compilation, Android playback
+  recovery unit tests, and upload. The 86,998,613-byte
+  `Nuvio-2.0.8-android-debug.apk` passed ZIP integrity checks and contains
+  both `arm64-v8a` and `armeabi-v7a`. SHA-256:
+  `6a3e864243e8a7ca8b0cbd289bcf741ed8f45f793b7832cedee1a8ec6dc27565`.
+  The artifact is available for 14 days; it is a build result, not physical
+  playback acceptance.
+* Recovery commits `e07a641`, `f606c31`, `b8adba6`, `9aaba46`, `1013fc8`,
+  `466cf83`, `d86aff3`, `eb62420`, and `c78af0a` are pushed to
   `recovery/definitive-tv-playback`. Review PR
   [#2](https://github.com/nerdfxzxl/nuvio-native-legacy/pull/2) targets
   `feature/official-stream-selector` and remains open, unmerged.
-* The previous successful APK run does not contain the new A/B transport.
+* The earlier successful APK run did not contain the new A/B transport.
   Run `47863896581` passed preflight but did not build an APK due to Kotlin
-  compilation failure. The scope correction awaits retry. Physical TV/phone
-  validation is not performed. No throughput cause or physical acceptance is
-  confirmed; build and tests are not a substitute.
+  compilation failure; commit `eb62420` fixed the scope issue and run
+  `47866037322` produced the verified A/B APK above. Physical TV/phone
+  validation is still outstanding. No throughput cause or physical acceptance
+  is confirmed; build and tests are not a substitute.
 
 ## Continuing work
 
 1. Keep further work on `recovery/definitive-tv-playback`; do not merge any
    experiment branch. Review and update PR #2 without merging automatically.
-2. The successful prior workflow run and APK hash are recorded above, but
-   that APK predates the new transport. Commit/push the `upstream` scope fix
-    and updated handoff are now pushed. Inspect run `47866037322`, record its
-    test/build result and artifact hash, and avoid repeated full builds to
-    discover individual compile errors.
+2. The A/B APK and SHA-256 from run `47866037322` are recorded above. Download
+   the artifact from that run, install it on the target TV and phone, and
+   execute the controlled comparisons below; avoid repeated full builds
+   unless a new source change requires one.
 3. Physical comparison must use identical authorized working/failing sources
    and settings. Record sanitized first error/stage, time to first frame,
    actual payload bytes/second during active loading, forward buffer,

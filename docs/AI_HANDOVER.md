@@ -90,8 +90,14 @@ had one test-only failure; run
 passed preflight but failed Kotlin compilation on the `upstream` snapshot's
 scope. The fix is committed and pushed as `eb62420`; workflow
 [47866037322](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47866037322)
-is running. No APK is available yet. Do not treat this as physical acceptance
-or a throughput fix.
+completed successfully on `eb624207a3220ded7f018e7b64c2c59fb03d63ad`.
+Preflight, the full debug APK build, Android playback recovery unit tests, and
+artifact upload all passed. Downloaded
+`Nuvio-2.0.8-android-debug.apk` (86,998,613 bytes), verified ZIP integrity and
+both `arm64-v8a` and `armeabi-v7a` libraries; SHA-256:
+`6a3e864243e8a7ca8b0cbd289bcf741ed8f45f793b7832cedee1a8ec6dc27565`.
+The APK is available as the workflow artifact for 14 days. This is not
+physical acceptance or evidence of improved throughput.
 
 ### Official-source comparison
 
@@ -197,8 +203,10 @@ The read-only `readonly/NuvioTV/dev` ref was inspected at
   17 tests, but `:app:compileDebugKotlin` failed because `upstream` was
   declared inside a `runCatching` block and referenced afterward. The
   snapshot is now declared at function scope in commit `eb62420`. Workflow
-  `47866037322` is running; no APK job has succeeded yet. Inspect its logs,
-  then download the APK and record its SHA-256 and run link.
+  `47866037322` passed preflight, APK compilation, Android playback recovery
+  unit tests, and artifact upload. Its APK was downloaded and passed ZIP
+  integrity checks; it contains both supported ABIs and has SHA-256
+  `6a3e864243e8a7ca8b0cbd289bcf741ed8f45f793b7832cedee1a8ec6dc27565`.
 - No local or CI result can prove network improvement. Install the same APK
   on the target TV and phone; compare both selector modes using the same
   stream, measuring startup/rebuffering, transfer throughput, range/reuse
@@ -330,8 +338,9 @@ the current source comparison is recorded above.
 The recovery branch contains commits `e07a641` (`docs: add playback recovery
 audit handover`), `f606c31` (`Recover Android TV playback diagnostics`),
 `b8adba6` (`Fix Linux preference test linking`), and `1f5e397` (record
-successful build results), all pushed to `recovery/definitive-tv-playback`.
-The current audit-only update follows those commits. The branch was created from baseline
+successful build results), plus transport commits `9aaba46`, `1013fc8`,
+`466cf83`, `d86aff3`, `eb62420`, and `c78af0a`; all are pushed to
+`recovery/definitive-tv-playback`. The branch was created from baseline
 `955764652ad71b3ffb4ffe5d6aed4b340ec6070e`; no other branch was modified or
 merged. Open review PR #2 targets `feature/official-stream-selector`; it has
 not been merged.
@@ -340,9 +349,17 @@ Files changed across recovery commits:
 
 - `.github/workflows/android-debug.yml`
 - `android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt`
+- `android/app/src/main/java/space/nuvio/nativelegacy/PlaybackTransportPolicy.kt`
+- `android/app/src/main/java/space/nuvio/nativelegacy/UpstreamPlaybackHttp.kt`
+- `android/app/src/main/java/space/nuvio/nativelegacy/HttpTransferCounter.kt`
 - `android/app/src/main/java/space/nuvio/nativelegacy/PlaybackFailureDiagnostics.kt`
 - `android/app/src/main/java/space/nuvio/nativelegacy/TvTsExtractorPolicy.kt`
 - `android/app/src/test/java/space/nuvio/nativelegacy/PlaybackRecoveryPolicyTest.kt`
+- `tests/android-card/src/test/java/space/nuvio/nativelegacy/PlaybackTransportPolicyTest.kt`
+- `tests/android-card/src/test/java/space/nuvio/nativelegacy/UpstreamPlaybackHttpTest.kt`
+- `src/ajustes.c`, `src/ajustes.h`, `src/ajustes_ux_tela.inc`,
+  `src/ajustes_ux_padrao.inc`, and `src/video_android.c`
+- `tests/playback_p2_source_contract.py` and `tests/http_transport_config.py`
 - `docs/AI_HANDOVER.md`
 - `docs/DEFINITIVE_TV_PLAYBACK_RECOVERY.md`
 - `src/player.c`
@@ -355,10 +372,12 @@ force-added to the index. Commit `e07a641` was documentation-only;
 `b8adba6` adds the Linux link fix and updated audit documentation. All were
 pushed to the recovery branch.
 
-The recovery implementation is persisted on the remote recovery branch. The
-final APK remains available as a 14-day Actions artifact from run
-`47848102832`; the copy downloaded for verification was stored in the session's
-temporary directory and is not committed to the repository.
+The recovery implementation is persisted on the remote recovery branch.
+Transport commits `9aaba46`, `1013fc8`, `466cf83`, `d86aff3`, `eb62420`, and
+`c78af0a` are also pushed. Open review PR #2 remains unmerged. The current APK
+is a 14-day Actions artifact from run `47866037322`; the verified copy was
+stored in the session's temporary directory and is not committed to the
+repository.
 
 ## 5. Tests and build status
 
@@ -380,6 +399,16 @@ the full debug APK build, `:app:testDebugUnitTest`, and artifact upload. APK
 `Nuvio-2.0.8-android-debug.apk` was downloaded and passed `unzip -t`; its
 SHA-256 is `f960805cb2ad63fbf1539007f88a1965dbe744d3455ad672ea9d3bf1cb377590`.
 Physical TV/phone acceptance is not performed.
+
+The transport APK was built by successful workflow
+[`47866037322`](https://github.com/nerdfxzxl/nuvio-native-legacy/actions/runs/47866037322):
+native/artwork preflight, full APK compilation, Android playback recovery
+unit tests, and upload all passed. Downloaded
+`Nuvio-2.0.8-android-debug.apk` is 86,998,613 bytes. `unzip -t` reported no
+errors, and the package contains both `arm64-v8a` and `armeabi-v7a`. SHA-256:
+`6a3e864243e8a7ca8b0cbd289bcf741ed8f45f793b7832cedee1a8ec6dc27565`.
+This is the consolidated A/B build, but physical TV/phone playback and
+throughput remain unverified.
 
 Passing source-contract tests and compilation evidence from older Actions
 runs do not demonstrate playback reliability or throughput on the owner’s TV.
@@ -418,9 +447,9 @@ owner review and physical acceptance.
 ## 7. Continuation plan
 
 1. Review PR #2 on `recovery/definitive-tv-playback`; do not merge automatically.
-2. The APK and checksum from successful run `47848102832` are recorded above.
-   The workflow artifact is retained for 14 days. Do not enable paid features
-   or change billing.
+2. Download the current A/B APK and verify its SHA-256 against the value
+   recorded above. The artifact from run `47866037322` is retained for 14 days.
+   Do not enable paid features or change billing.
 3. Conduct physical TV and phone comparisons on identical authorized sources.
    Record sanitized failure stage, first-frame timing, active transfer rate,
    forward buffer, rebuffering, renderer/codec, ARC/HDR and subtitle behavior.
