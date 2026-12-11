@@ -8,7 +8,10 @@ http=read(k+"ParaleloDataSource.kt")
 policy=read(k+"HdrPolicyP5.kt")
 main=read("src/main.c")
 assert "extraPrefetch = !r.phonePcm" in n
-assert "val depth = conexoes + if (extraPrefetch) 1 else 0" in http
+assert "val depth = if (!background) 1 else conexoes + if (extraPrefetch) 1 else 0" in http
+assert "if (!background && !demand) return" in http
+assert "allowBackgroundPrefetch = { r.phonePcm || r.backgroundHttpReady }" in n
+assert "r?.backgroundHttpReady = true" in n
 assert "accelerated + stock.filter { it !in accelerated }" in policy
 assert "if (mobile) return stock" in policy
 assert "[device-playback]" in n

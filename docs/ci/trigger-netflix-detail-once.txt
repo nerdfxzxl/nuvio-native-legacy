@@ -1,1 +1,1 @@
-Full TV recovery integration after APK 150. Run all preflight tests before packaging.
+Run targeted Legacy TV startup prefetch and native DV packaging verification after comparison with working NuvioTV beta.5.
