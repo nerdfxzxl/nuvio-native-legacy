@@ -1001,6 +1001,8 @@ object NvPlayer {
         lateinit var origem: OrigemPlayer
         val contadorHttp = ContadorHttp()
         val parallelStats = ParaleloDataSource.Estat()
+        // Owned by this player resource, never by a previous title/session.
+        @Volatile var backgroundHttpReady = false
         val videoRate = PlaybackVideoRate()
         lateinit var rede: (Long) -> DataSource.Factory
         lateinit var renderizadores: androidx.media3.exoplayer.DefaultRenderersFactory
@@ -1963,7 +1965,8 @@ object NvPlayer {
                 val rede: DataSource.Factory = if (limited || !configSnapshot.enabled || allocation.chunkBytes <= 0)
                     serialHttp
                     else ParaleloDataSource.Factory(ua, props, http, medidor, token, r.parallelStats,
-                        configSnapshot.count, allocation.chunkBytes, extraPrefetch = !r.phonePcm)
+                        configSnapshot.count, allocation.chunkBytes, extraPrefetch = !r.phonePcm,
+                        allowBackgroundPrefetch = { r.phonePcm || r.backgroundHttpReady })
                 r.cache?.fabrica(rede) { r.carga.cancelada } ?: rede
             }
             val origemPreparo = r.cache?.fabrica(serialHttp) { r.carga.cancelada } ?: serialHttp
@@ -4040,6 +4043,7 @@ object NvPlayer {
                 falhaVideo(minha, HdrPolicyP5.FAIL_DECODER, 0, geracaoDaAbertura)
                 return
             }
+            r?.backgroundHttpReady = true
             // The retained frame stays visible until the current surface is stable.
             if (estavelEmitido) { esconderQuadro(); limparRetido() }
             ev(EV_PRIMEIRO_QUADRO, geracao = geracaoDaAbertura)

@@ -104,6 +104,7 @@ class ParaleloDataSource(
     val stats: Estat = Estat(),
     private val serialOnly: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(),
     private val extraPrefetch: Boolean = false,
+    private val allowBackgroundPrefetch: () -> Boolean = { true },
 ) : BaseDataSource(true) {
 
     // ESTATISTICAS AO VIVO (src/estatvivo.h, via NvPlayer.nativeStats): o que
@@ -161,12 +162,13 @@ class ParaleloDataSource(
                   private val medidor: PassivoMedidor? = null,
                   private val token: Long = 0L, private val stats: Estat = Estat(),
                   private val connections: Int = CONEXOES, private val chunk: Int = PEDACO,
-                  private val extraPrefetch: Boolean = false) : DataSource.Factory {
+                  private val extraPrefetch: Boolean = false,
+                  private val allowBackgroundPrefetch: () -> Boolean = { true }) : DataSource.Factory {
         // Uma fabrica por sessao do player (NvPlayer): o destino vale para todas
         // as aberturas dela.
         private val destinos = DestinosAddon()
         private val serialOnly = java.util.concurrent.atomic.AtomicBoolean(connections <= 1)
-        override fun createDataSource(): DataSource = Seletor(ua, props, unica.createDataSource(), medidor, token, destinos, stats, connections, chunk, serialOnly, extraPrefetch)
+        override fun createDataSource(): DataSource = Seletor(ua, props, unica.createDataSource(), medidor, token, destinos, stats, connections, chunk, serialOnly, extraPrefetch, allowBackgroundPrefetch)
     }
 
     // Escolhe por pedido: paralelo para arquivo progressivo, unica para o resto.
@@ -177,14 +179,15 @@ class ParaleloDataSource(
                           private val destinos: DestinosAddon, private val stats: Estat,
                           private val connections: Int, private val chunk: Int,
                           private val serialOnly: java.util.concurrent.atomic.AtomicBoolean,
-                          private val extraPrefetch: Boolean) : DataSource {
+                          private val extraPrefetch: Boolean,
+                          private val allowBackgroundPrefetch: () -> Boolean) : DataSource {
         private var atual: DataSource? = null
         private val ouvintes = ArrayList<androidx.media3.datasource.TransferListener>()
         override fun open(dataSpec: DataSpec): Long {
             val d = if (serve(dataSpec.uri) && dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET && dataSpec.httpBody == null)
                 ParaleloDataSource(ua, props + dataSpec.httpRequestHeaders, connections, chunk,
                     medidor, token, destinos, stats = stats, serialOnly = serialOnly,
-                    extraPrefetch = extraPrefetch).also { p ->
+                    extraPrefetch = extraPrefetch, allowBackgroundPrefetch = allowBackgroundPrefetch).also { p ->
                 for (o in ouvintes) p.addTransferListener(o)
             } else unica
             atual = d
@@ -596,14 +599,18 @@ class ParaleloDataSource(
     @Synchronized private fun startWorkers() {
         conferirCancelamento()
         exec = Executors.newFixedThreadPool(conexoes)
-        encher()
+        encher(demand = true)
     }
 
-    @Synchronized private fun encher() {
+    @Synchronized private fun encher(demand: Boolean = false) {
         conferirCancelamento()
         val ex = exec ?: return
         val u = urlFinal ?: return
-        val depth = conexoes + if (extraPrefetch) 1 else 0
+        // During TV startup, only request the next chunk when the extractor needs it.
+        // The first owned video frame unlocks the normal steady-state queue.
+        val background = allowBackgroundPrefetch()
+        if (!background && !demand) return
+        val depth = if (!background) 1 else conexoes + if (extraPrefetch) 1 else 0
         while (pedidos.size < depth && proximoPedido < fim) {
             val ini = proximoPedido
             val ult = ini + minOf(fim - ini, pedacoAtual.toLong()) - 1
@@ -687,7 +694,7 @@ class ParaleloDataSource(
             // The extractor often closes the TV probe to seek straight to
             // container metadata. Launch speculative ranges only on demand.
             if (extraPrefetch && exec == null) startWorkers()
-            val f = pedidos.remove(pos) ?: run { encher(); pedidos.remove(pos) }
+            val f = pedidos.remove(pos) ?: run { encher(demand = true); pedidos.remove(pos) }
                 ?: throw IOException("pedaco $pos nao foi pedido")
             val chunkWait = (8L + pedacoAtual.toLong() / (4L shl 20)).coerceAtMost(25L)
             b = try { f.get(chunkWait, TimeUnit.SECONDS) }

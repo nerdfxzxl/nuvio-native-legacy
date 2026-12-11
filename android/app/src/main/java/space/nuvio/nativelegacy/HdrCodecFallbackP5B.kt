@@ -471,7 +471,14 @@ internal object HdrCodecFallbackP5B {
 // The production Rust build supplies a separate JNI library for both Android ABIs.
 internal object DvPacket {
     val available by lazy {
-        try { System.loadLibrary("nuvio_dovi"); true } catch (_: UnsatisfiedLinkError) { false }
+        try {
+            System.loadLibrary("nuvio_dovi")
+            android.util.Log.i("nuvio-dovi", "Native Dolby Vision conversion library loaded")
+            true
+        } catch (error: UnsatisfiedLinkError) {
+            android.util.Log.e("nuvio-dovi", "Native Dolby Vision conversion library unavailable", error)
+            false
+        }
     }
     external fun convert(input: ByteBuffer, offset: Int, length: Int, scratch: ByteBuffer): Int
 }

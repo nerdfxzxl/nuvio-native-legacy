@@ -283,6 +283,12 @@ jobs:
           mkdir -p "$NUVIO_ANDROID_CACHE"
           bash tools/android.sh --debug-only
 
+      - name: Verify packaged native Dolby Vision conversion for both ABIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/android/verify-dovi-apk.py
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
