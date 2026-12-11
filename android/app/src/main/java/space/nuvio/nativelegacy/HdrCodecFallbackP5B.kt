@@ -392,7 +392,7 @@ internal object HdrCodecFallbackP5B {
     // operation, including asynchronous codec behavior and surface ownership.
     private class ObservedBase(private val codec: MediaCodecAdapter, private val proof: Proof?, private val convertDv: Boolean) :
         MediaCodecAdapter by codec {
-        private var scratch: ByteBuffer? = null
+        private val dvProcessor by lazy { DvPacket.Processor() }
         private var inputIndex = -1
         private var input: ByteBuffer? = null
 
@@ -411,12 +411,7 @@ internal object HdrCodecFallbackP5B {
                 size == 0 -> 0
                 buffer == null -> throw PacketFailure()
                 convertDv -> {
-                    // A single reusable scratch buffer, sized to this access unit
-                    // plus RPU headroom and bounded by the codec's own input slot.
-                    val capacity = minOf(size.toLong() + 8192, (buffer.capacity() - offset).toLong()).toInt()
-                    val out = scratch?.takeIf { it.capacity() >= capacity } ?:
-                        ByteBuffer.allocateDirect(capacity).also { scratch = it }
-                    DvPacket.convert(buffer, offset, size, out).also { if (it < 0) throw PacketFailure() }
+                    dvProcessor.convert(buffer, offset, size).also { if (it < 0) throw PacketFailure() }
                 }
                 else -> HdrBaseLayerP5B.keepBaseUnits(buffer, offset, size)
             }
@@ -468,17 +463,49 @@ internal object HdrCodecFallbackP5B {
 }
 
 
-// The production Rust build supplies a separate JNI library for both Android ABIs.
+// The original Android-specific Rust JNI converter is no longer used.
+ // Reuse the pinned official native sample processing entry point. Legacy's
+ // existing Media3 codec input is Annex-B; retain that integration seam for
+ // this isolated bridge experiment, rather than replacing Media3 wholesale.
 internal object DvPacket {
-    val available by lazy {
-        try {
-            System.loadLibrary("nuvio_dovi")
-            android.util.Log.i("nuvio-dovi", "Native Dolby Vision conversion library loaded")
-            true
-        } catch (error: UnsatisfiedLinkError) {
-            android.util.Log.e("nuvio-dovi", "Native Dolby Vision conversion library unavailable", error)
-            false
+    val available: Boolean get() = com.nuvio.tv.core.player.DoviBridge.available
+
+    class Processor {
+        private var sample = ByteArray(0)
+        private var output = ByteArray(0)
+        private var warned = false
+
+        fun convert(input: ByteBuffer, offset: Int, length: Int): Int {
+            if (!available || offset < 0 || length <= 0 || offset > input.capacity() - length) return -1
+            val capacity = input.capacity() - offset
+            if (sample.size < length) sample = ByteArray(length)
+            if (output.size < length) output = ByteArray(minOf(capacity.toLong(), length.toLong() + 8192).toInt())
+            val view = input.duplicate().apply { clear(); position(offset); limit(offset + length) }
+            view.get(sample, 0, length)
+            fun process() = com.nuvio.tv.core.player.DoviBridge.processAnnexB(sample, length, output)
+            var packed = process()
+            var written = packed.toInt()
+            if (written < 0) {
+                val required = -written.toLong()
+                if (required > capacity || required <= output.size) return -1
+                output = ByteArray(required.toInt())
+                packed = process()
+                written = packed.toInt()
+            }
+            if (written < 0 || written > capacity || written > output.size) return -1
+            val calls = (packed ushr 32) and 0xffffL
+            val successes = (packed ushr 48) and 0xffffL
+            if (!warned && calls > 0 && successes != calls) {
+                warned = true
+                android.util.Log.w("nuvio-dovi", "Official sample conversion incomplete: $successes/$calls")
+            }
+            // Upstream reports zero for an unchanged sample. Keep the original
+            // access unit in that case. Never write outside the codec slot.
+            if (written == 0) return length
+            view.clear()
+            view.position(offset)
+            view.put(output, 0, written)
+            return written
         }
     }
-    external fun convert(input: ByteBuffer, offset: Int, length: Int, scratch: ByteBuffer): Int
 }

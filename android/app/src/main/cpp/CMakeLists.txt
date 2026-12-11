@@ -4,7 +4,7 @@
 #   SDL2_ttf     estatica, freetype embutido (external/freetype do tarball)
 # Os fontes vem de ~/.cache/nuvio-android/src (tools/android.sh baixa).
 cmake_minimum_required(VERSION 3.22)
-project(nuvio C)
+project(nuvio LANGUAGES C CXX)
 
 set(NUVIO_RAIZ "" CACHE PATH "raiz do repositorio")
 set(NUVIO_SDL_SRC "$ENV{HOME}/.cache/nuvio-android/src" CACHE PATH "fontes do SDL")
@@ -152,15 +152,33 @@ if(NUVIO_RUST_MKVCORE)
   if(NOT EXISTS "${RUST_MKV_LIB}")
     message(FATAL_ERROR "libmkvcore.a ausente em ${RUST_MKV_LIB} (rode tools/rust-mkvcore.sh --android)")
   endif()
-  # Isolate libdovi's std runtime from the existing no_std MKV archive.
-  add_library(nuvio_dovi SHARED dovi_packet.c)
-  target_include_directories(nuvio_dovi PRIVATE "${NUVIO_RAIZ}/src")
-  target_compile_definitions(nuvio_dovi PRIVATE NV_DV7_CONVERSION)
-  target_link_libraries(nuvio_dovi PRIVATE "${NUVIO_RUST_MKVCORE}/${ANDROID_ABI}/libnuvio_dv7.a" log dl m atomic)
-  target_link_options(nuvio_dovi PRIVATE "-Wl,--exclude-libs,ALL" "-Wl,-z,max-page-size=16384")
   target_compile_definitions(main PRIVATE NV_RUST_MKVCORE)
   target_link_libraries(main PRIVATE "${RUST_MKV_LIB}")
 endif()
+
+# Exact upstream bridge source and real static libdovi from the accepted beta.5
+# control. Fail instead of silently building a stub or the old Android converter.
+set(NUVIO_OFFICIAL_DOVI_ROOT "" CACHE PATH "Verified official beta.5 DV source and archives")
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+  set(DOVI_ABI android-arm64)
+elseif(ANDROID_ABI STREQUAL "armeabi-v7a")
+  set(DOVI_ABI android-armeabi-v7a)
+else()
+  message(FATAL_ERROR "Official DV replacement supports the shipping ARM ABIs only")
+endif()
+set(DOVI_CPP "${NUVIO_OFFICIAL_DOVI_ROOT}/app/src/main/cpp/dovi_bridge.cpp")
+set(DOVI_ARCHIVE "${NUVIO_OFFICIAL_DOVI_ROOT}/DV7/libdovi/${DOVI_ABI}/lib/libdovi.a")
+set(DOVI_HEADERS "${NUVIO_OFFICIAL_DOVI_ROOT}/DV7/libdovi/${DOVI_ABI}/include")
+if(NOT EXISTS "${DOVI_CPP}" OR NOT EXISTS "${DOVI_ARCHIVE}" OR NOT EXISTS "${DOVI_HEADERS}/libdovi/rpu_parser.h")
+  message(FATAL_ERROR "Missing verified official Dolby Vision inputs; run tools/android/prepare-official-dovi.sh")
+endif()
+add_library(dovi_bridge SHARED "${DOVI_CPP}")
+target_compile_features(dovi_bridge PRIVATE cxx_std_17)
+target_compile_options(dovi_bridge PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_compile_definitions(dovi_bridge PRIVATE DOVI_REAL_LINKED=1)
+target_include_directories(dovi_bridge PRIVATE "${DOVI_HEADERS}")
+target_link_libraries(dovi_bridge PRIVATE "${DOVI_ARCHIVE}" log)
+target_link_options(dovi_bridge PRIVATE "-Wl,-z,max-page-size=16384")
 
 # Motor P2P embutido (src/p2pmotor.h): nuvio-engine + libtorrent + OpenSSL,
 # estaticos e ja compilados por tools/p2p-motor/build-android.sh. C++ dentro de

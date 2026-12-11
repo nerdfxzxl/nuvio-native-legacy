@@ -1,1 +1,1 @@
-Run targeted Legacy TV startup prefetch and native DV packaging verification after comparison with working NuvioTV beta.5.
+Build Legacy with sole official beta.5 native Dolby Vision bridge, TV startup range gate, and ARM packaging checks.
