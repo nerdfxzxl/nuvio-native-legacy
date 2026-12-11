@@ -1,1 +1,1 @@
-Build Legacy with sole official beta.5 native Dolby Vision bridge, TV startup range gate, and ARM packaging checks.
+Retry official Dolby Vision replacement after restoring executable mode of Rust MKV build script; retain full validation.
